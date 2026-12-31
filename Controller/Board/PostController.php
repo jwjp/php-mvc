@@ -7,11 +7,17 @@ use Controller\Response;
 use Controller\UploadedFile;
 use Model\Board\AttachmentStorage;
 use Model\Board\PostModel;
+use Model\Board\RateLimiter;
 use Model\Board\Text;
 
 class PostController extends BoardController
 {
     private const PER_PAGE = 10;
+    /** 회원마다 10분에 글 10개, 1시간에 파일 30개까지 올릴 수 있습니다. */
+    private const POST_LIMIT = 10;
+    private const POST_LIMIT_MINUTES = 10;
+    private const FILE_LIMIT = 30;
+    private const FILE_LIMIT_MINUTES = 60;
 
     /** GET / */
     public function index(): Response
@@ -62,6 +68,9 @@ class PostController extends BoardController
         if ($errors !== []) {
             return $this->form('새 글', null, ['title' => $title, 'body' => $body], [], $errors, 422);
         }
+        if (($message = $this->limitError($user['id'], true, count($files))) !== null) {
+            return $this->form('새 글', null, ['title' => $title, 'body' => $body], [], ['form' => $message], 429);
+        }
 
         $id = $this->withStoredFiles($files, fn (array $stored): int => $this->posts()->create($user['id'], $title, $body, $stored));
         return $this->redirectWith('/posts/' . $id, '글을 등록했습니다.');
@@ -79,7 +88,7 @@ class PostController extends BoardController
     public function update(): Response
     {
         $post = $this->findPost($this->idParameter('postId'));
-        Auth::requireOwner($post);
+        $user = Auth::requireOwner($post);
 
         $title = $this->text('title');
         $body = $this->text('body');
@@ -93,6 +102,9 @@ class PostController extends BoardController
         if ($errors !== []) {
             return $this->form('글 수정', $post, ['title' => $title, 'body' => $body], $attachments, $errors, 422);
         }
+        if (($message = $this->limitError($user['id'], false, count($files))) !== null) {
+            return $this->form('글 수정', $post, ['title' => $title, 'body' => $body], $attachments, ['form' => $message], 429);
+        }
 
         $removedIds = array_map(static fn (array $item): int => (int) $item['id'], $removed);
         $this->withStoredFiles($files, function (array $stored) use ($post, $title, $body, $removedIds): void {
@@ -104,6 +116,28 @@ class PostController extends BoardController
             $storage->delete($item['stored_name']);
         }
         return $this->redirectWith('/posts/' . $post['id'], '글을 수정했습니다.');
+    }
+
+    /**
+     * 도배를 막습니다. 입력 검사를 통과한 요청만 세고, 막힌 요청은 세지 않습니다.
+     */
+    private function limitError(int $userId, bool $newPost, int $files): ?string
+    {
+        $limiter = new RateLimiter($this->environments);
+        $wanted = [
+            ...array_fill(0, $newPost ? 1 : 0, ['post-user', self::POST_LIMIT, self::POST_LIMIT_MINUTES, '글을 너무 자주 썼습니다. ']),
+            ...array_fill(0, $files, ['file-user', self::FILE_LIMIT, self::FILE_LIMIT_MINUTES, '파일을 너무 많이 올렸습니다. ']),
+        ];
+        $attempts = [];
+        foreach ($wanted as [$bucket, $max, $minutes, $message]) {
+            $attempt = $limiter->attempt($bucket, (string) $userId, $max, $minutes);
+            if ($attempt === null) {
+                array_map($limiter->release(...), $attempts);
+                return $message . $minutes . '분 뒤에 다시 시도하세요.';
+            }
+            $attempts[] = $attempt;
+        }
+        return null;
     }
 
     private function form(string $title, ?array $post, array $values, array $attachments = [], array $errors = [], int $status = 200): Response

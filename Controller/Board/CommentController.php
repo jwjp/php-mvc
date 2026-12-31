@@ -5,9 +5,14 @@ namespace Controller\Board;
 use Controller\HttpException;
 use Controller\Response;
 use Model\Board\PostModel;
+use Model\Board\RateLimiter;
 
 class CommentController extends BoardController
 {
+    /** 회원마다 10분에 20개까지 쓸 수 있습니다. */
+    private const LIMIT = 20;
+    private const LIMIT_MINUTES = 10;
+
     /** POST /posts/{postId}/comments */
     public function store(): Response
     {
@@ -16,6 +21,12 @@ class CommentController extends BoardController
 
         $body = $this->text('body');
         $errors = PostModel::commentErrors($body);
+        $status = 422;
+        if ($errors === []
+            && (new RateLimiter($this->environments))->attempt('comment-user', (string) $user['id'], self::LIMIT, self::LIMIT_MINUTES) === null) {
+            $errors['body'] = '댓글을 너무 자주 썼습니다. ' . self::LIMIT_MINUTES . '분 뒤에 다시 시도하세요.';
+            $status = 429;
+        }
         if ($errors !== []) {
             return $this->page('show', $post['title'], [
                 'post' => $post,
@@ -23,7 +34,7 @@ class CommentController extends BoardController
                 'attachments' => $this->posts()->attachments((int) $post['id']),
                 'commentBody' => $body,
                 'errors' => $errors,
-            ], 422);
+            ], $status);
         }
 
         $id = $this->posts()->addComment((int) $post['id'], $user['id'], $body);

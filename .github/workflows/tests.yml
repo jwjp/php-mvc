@@ -4,12 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -72,7 +73,7 @@ jobs:
           persist-credentials: false
 
       - name: Start with Docker Compose
-        run: docker compose up --build --detach
+        run: docker compose up --build --detach --wait
 
       - name: Check pages, assets and blocked files
         run: |
@@ -80,6 +81,17 @@ jobs:
           curl -fsS http://127.0.0.1:8088/ | grep -q 'PHP MVC 게시판'
           curl -fsS -o /dev/null http://127.0.0.1:8088/css/board.css
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8088/docker/app.ini)" = 404
+
+      - name: Test in a browser
+        run: |
+          pip install --quiet --requirement tests/browser/requirements.txt
+          python tests/browser/board.py
+
+      - name: Check the production configuration
+        run: |
+          docker compose --env-file docker/production.env.example -f compose.prod.yaml config --quiet 2>&1 | grep -q DB_PASSWORD
+          DB_PASSWORD=x docker compose --env-file docker/production.env.example -f compose.prod.yaml config --quiet
+          docker run --rm -e SITE_DOMAIN=localhost -v "$PWD/docker/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
 
       - name: Show logs
         if: failure()

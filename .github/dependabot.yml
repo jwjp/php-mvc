@@ -7,6 +7,10 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /tests/browser
+    schedule:
+      interval: monthly
   - package-ecosystem: composer
     directory: /Variety/resources/libs
     schedule:

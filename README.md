@@ -1,6 +1,6 @@
 # PHP MVC
 
-요청부터 DB 조회와 HTML·JSON 응답까지 직접 읽고 수정할 수 있는 작은 PHP MVC 프레임워크입니다. 명시적 라우팅, PDO 기반 Model, PHP View, QueryBuilder를 제공하며 별도의 프론트 빌드 없이 회원 가입, 이메일 인증, 로그인 시도 제한, 비밀번호 재설정, 검색, 첨부 파일, 관리자, 탈퇴까지 갖춘 **게시판 예제**와 foo/bar JSON API 샘플을 실행할 수 있습니다.
+요청부터 DB 조회와 HTML·JSON 응답까지 직접 읽고 수정할 수 있는 작은 PHP MVC 프레임워크입니다. 명시적 라우팅, PDO 기반 Model, PHP View, QueryBuilder를 제공하며 별도의 프론트 빌드 없이 회원 가입, 이메일 인증, 로그인 시도 제한, 비밀번호 재설정, 검색, 첨부 파일, 회원 정지, 탈퇴까지 갖춘 **게시판 예제**와 foo/bar JSON API 샘플을 실행할 수 있습니다.
 
 ## Docker로 바로 실행
 
@@ -13,7 +13,7 @@ docker compose up --build
 - 게시판: [http://127.0.0.1:8088/](http://127.0.0.1:8088/)
 - 받은 메일함: [http://127.0.0.1:8025/](http://127.0.0.1:8025/) (Mailpit). 가입 인증 메일과 비밀번호 재설정 메일이 모두 여기로 옵니다.
 
-포트가 겹치면 `APP_PORT=9000 MAIL_PORT=9025 docker compose up --build`처럼 바꿉니다. 소스를 고친 뒤에는 `--build`로 다시 실행하세요. DB까지 지우려면 `docker compose down -v`를 실행합니다. 로컬 체험용 구성이므로 운영에는 [설정과 배포](#설정과-배포)를 따르세요.
+포트가 겹치면 `APP_PORT=9000 MAIL_PORT=9025 docker compose up --build`처럼 바꿉니다. 소스를 고친 뒤에는 `--build`로 다시 실행하세요. DB까지 지우려면 `docker compose down -v`를 실행합니다. 로컬 체험용 구성이므로 운영에는 [서버에 배포](#서버에-배포)를 따르세요.
 
 ## 직접 설치
 
@@ -44,7 +44,7 @@ php bin/console.php migrate
 composer --working-dir=Variety/resources/libs serve
 ~~~
 
-[http://127.0.0.1:8088/](http://127.0.0.1:8088/)에서 게시판을 엽니다. 회원 가입 후 인증 메일의 링크를 열면 글과 댓글을 쓸 수 있습니다. 개발 설정(`MAIL.TRANSPORT = log`)에서는 메일을 보내지 않고 프로젝트 루트의 `mail.log`에 기록하므로, 그 파일에서 링크를 복사해 여세요. foo/bar JSON API 샘플 화면은 [/sample/view](http://127.0.0.1:8088/sample/view)에 있습니다. 다른 포트는 `php -d display_errors=0 -S 127.0.0.1:8090 -t public dev-server.php`로 실행하세요. 이때 첨부 파일 크기는 PHP 기본값(보통 2MB)으로 제한됩니다. `serve`는 5MB까지 받습니다.
+[http://127.0.0.1:8088/](http://127.0.0.1:8088/)에서 게시판을 엽니다. 회원 가입 후 인증 메일의 링크를 열고 버튼을 누르면 글과 댓글을 쓸 수 있습니다. 개발 설정(`MAIL.TRANSPORT = log`)에서는 메일을 보내지 않고 프로젝트 루트의 `mail.log`에 기록하므로, 그 파일에서 링크를 복사해 여세요. foo/bar JSON API 샘플 화면은 [/sample/view](http://127.0.0.1:8088/sample/view)에 있습니다. 다른 포트는 `php -d display_errors=0 -S 127.0.0.1:8090 -t public dev-server.php`로 실행하세요. 이때 첨부 파일 크기는 PHP 기본값(보통 2MB)으로 제한됩니다. `serve`는 5MB까지 받습니다.
 
 ## 구조와 흐름
 
@@ -73,6 +73,7 @@ Variety/assets/              공개 CSS, JS, 이미지
 database/migrations/         테이블 구조 (이름 순서대로 한 번씩 실행)
 bin/console.php              관리 명령
 Dockerfile, compose.yaml     로컬 체험 환경 (docker/에 설정)
+compose.prod.yaml            서버 운영 구성 (HTTPS, 정기 정리, 백업)
 tests/                       단위, 통합, HTTP 테스트 (support/에 공용 도구)
 ~~~
 
@@ -88,7 +89,7 @@ tests/                       단위, 통합, HTTP 테스트 (support/에 공용 
 | `php bin/console.php user:role <아이디> <member\|admin>` | 회원의 역할 변경 |
 | `php bin/console.php prune` | 만료된 메일 토큰, 오래된 시도 기록, 삭제한 지 30일 지난 글의 첨부 파일 삭제. 하루에 한 번 실행하면 충분합니다 |
 
-테이블을 바꿀 때는 `database/migrations/005_설명.sql`처럼 다음 번호로 파일을 추가하세요. 이미 실행한 파일은 고치지 않습니다. MySQL의 DDL은 롤백되지 않으므로 파일 하나에 `ALTER` 하나 또는 `CREATE TABLE IF NOT EXISTS`만 넣어야 중간에 실패해도 다시 실행할 수 있습니다.
+테이블을 바꿀 때는 `database/migrations/006_설명.sql`처럼 다음 번호로 파일을 추가하세요. 이미 실행한 파일은 고치지 않습니다. MySQL의 DDL은 롤백되지 않으므로 파일 하나에 `ALTER` 하나 또는 `CREATE TABLE IF NOT EXISTS`만 넣어야 중간에 실패해도 다시 실행할 수 있습니다.
 
 ## 라우트와 컨트롤러
 
@@ -283,13 +284,15 @@ return $this->queryBuilder()->transaction(function (\Model\QueryBuilder $qb) {
 | DELETE | `/comments/{commentId}` | 댓글 삭제 | 작성자, 관리자 |
 | GET·POST | `/signup`, `/login` | 가입, 로그인 | 누구나 |
 | POST | `/logout` | 로그아웃 | 누구나 |
-| GET | `/verify-email?token=` | 메일 링크로 이메일 인증 | 누구나 |
+| GET·POST | `/verify-email?token=`, `/verify-email` | 메일 링크의 확인 화면, 이메일 인증 | 링크 소지자 |
 | GET | `/account` | 내 정보, 인증 상태 | 로그인 |
 | POST | `/account/verify-email` | 인증 메일 다시 보내기 (1분에 1번) | 로그인 |
 | POST | `/account/password` | 현재 비밀번호 확인 후 변경 | 로그인 |
 | POST | `/account/email` | 비밀번호 확인 후 새 주소로 확인 메일 전송 | 로그인 |
-| GET | `/account/email/confirm?token=` | 메일 링크로 이메일 변경 | 링크 소지자 |
+| GET·POST | `/account/email/confirm?token=`, `/account/email/confirm` | 메일 링크의 확인 화면, 이메일 변경 | 링크 소지자 |
 | POST | `/account/delete` | 비밀번호 확인 후 탈퇴 | 로그인 |
+| GET | `/admin/members` | 회원 목록, `?q=`로 검색 | 관리자 |
+| PUT·DELETE | `/admin/members/{memberId}/suspension` | 회원 정지, 해제 | 관리자 |
 | GET·POST | `/password/forgot` | 재설정 링크 요청 | 누구나 |
 | GET·POST | `/password/reset?token=`, `/password/reset` | 새 비밀번호 저장 | 링크 소지자 |
 
@@ -318,11 +321,14 @@ PUT·DELETE는 HTML 폼의 `_method` hidden input으로 보냅니다.
 - 검색어를 공백으로 나눠 모든 단어가 제목이나 본문에 있는 글을 찾습니다(최대 5단어). `%`와 `_`는 글자 그대로 찾습니다. `LIKE`로 전체를 훑으므로 글이 아주 많다면 MySQL의 `FULLTEXT` 색인으로 바꾸세요.
 - 파일은 글마다 5개, 하나에 5MB까지 첨부합니다. 받는 형식은 `Model/Board/AttachmentStorage.php`에 있습니다. 이미지는 내용까지 확인하고 화면에 보여 주며, 나머지는 항상 내려받게 합니다.
 - 파일은 웹 루트 밖의 `APP.UPLOAD_DIR`에 무작위 이름으로 저장합니다. 글을 삭제하면 바로 열 수 없고, 30일 뒤 `prune`이 파일을 지웁니다. 바이러스 검사는 하지 않습니다.
+- 이미지는 촬영 위치, 기기 이름, 설명 같은 메타데이터를 지우고 저장합니다. 다시 압축하지 않아 화질은 그대로이고, 회전 방향과 색상 프로필은 남깁니다(`Model/Board/ImageMetadata.php`). PDF나 문서 파일 안의 작성자 정보는 지우지 않습니다.
 - 관리자는 다른 회원의 글과 댓글을 삭제할 수 있지만 수정할 수는 없습니다. 역할은 화면이 아니라 `user:role` 명령으로만 바꿉니다.
+- 관리자는 회원 관리 화면(`/admin/members`)에서 회원을 정지할 수 있습니다. 정지된 회원은 로그인해서 읽고, 자기 글을 지우고, 탈퇴할 수 있지만 쓰거나 고칠 수는 없습니다. 다른 이메일로 새로 가입하는 것까지 막지는 않습니다.
 
 ### 이메일 인증과 비밀번호 재설정
 
 - 가입하면 인증 링크를 보냅니다. 링크는 24시간, 재설정 링크는 30분 동안 한 번만 쓸 수 있습니다. 새 링크를 보내면 이전 링크는 무효가 됩니다.
+- 메일의 링크는 확인 화면만 열고, 버튼을 눌러 보낸 POST에서 토큰을 씁니다. 메일 보안 검사가 링크를 미리 열어도 링크가 소모되거나 본인 확인 없이 인증되지 않습니다.
 - 토큰은 `random_bytes(32)`로 만들어 메일로만 보내고, DB(`auth_tokens`)에는 SHA-256 해시만 저장합니다. 토큰을 쓰는 UPDATE는 `used_at IS NULL` 조건으로 한 번만 성공합니다.
 - 재설정 링크는 **인증한 이메일**에만 보냅니다. 인증하지 않은 주소는 다른 사람의 주소일 수 있기 때문입니다. 요청 결과와 관계없이 같은 메시지를 보여 주고, 메일은 응답을 보낸 뒤(`AfterResponse::run()`) 전송합니다. 메시지, 응답 시간, 전송 실패로 가입 여부를 알 수 없게 하기 위해서입니다.
 - 비밀번호를 바꾸거나 재설정하면 `users.session_version`이 올라갑니다. 세션에 저장한 값과 달라진 다른 기기의 로그인은 다음 요청에서 끊깁니다.
@@ -339,12 +345,15 @@ PUT·DELETE는 HTML 폼의 `_method` hidden input으로 보냅니다.
 | 같은 IP의 가입 시도 | 1시간에 10번 |
 | 같은 IP의 재설정 링크 요청 | 15분에 10번, 같은 회원에게는 1분에 1통 |
 | 인증 메일 다시 보내기 | 1분에 1번 |
+| 같은 회원의 글쓰기 | 10분에 10개 |
+| 같은 회원의 댓글 | 10분에 20개 |
+| 같은 회원의 파일 첨부 | 1시간에 30개 |
 
 로그인에 성공하거나 비밀번호를 재설정하면 그 아이디의 실패 기록을 지웁니다. IP는 `REMOTE_ADDR`을 씁니다. 리버스 프록시 뒤라면 웹서버가 실제 클라이언트 IP로 바꾸도록 설정하세요. 앱이 `X-Forwarded-For`를 직접 믿으면 누구나 IP를 바꿔 제한을 피할 수 있습니다.
 
 ### 이메일 변경과 탈퇴
 
-- 이메일은 현재 비밀번호를 확인한 뒤, 새 주소로 보낸 링크(1시간)를 열어야 바뀝니다. 인증했던 이전 주소에는 변경 사실을 알리고, 이전 주소로 보낸 재설정 링크는 무효로 합니다.
+- 이메일은 현재 비밀번호를 확인한 뒤, 새 주소로 보낸 링크(1시간)에서 버튼을 눌러야 바뀝니다. 인증했던 이전 주소에는 변경 사실을 알리고, 이전 주소로 보낸 재설정 링크는 무효로 합니다.
 - 탈퇴하면 아이디, 이름, 이메일, 비밀번호를 지우고 모든 기기에서 로그아웃합니다. 글과 댓글은 "탈퇴한 회원"의 글로 남습니다. 같은 아이디와 이메일로 다시 가입할 수 있습니다.
 
 ## 샘플 API
@@ -412,6 +421,34 @@ server {
 
 세션에는 strict mode, HttpOnly, SameSite=Lax를 적용하고 CSP·nosniff·프레임 차단 헤더를 보냅니다. CSP 기본값은 동일 출처 자산을 허용합니다. 외부 자산을 추가할 때는 `index.php`에서 필요한 출처만 명시하세요. 설계 참고: [PHP 세션 설정](https://www.php.net/manual/en/session.security.ini.php), [OWASP CSRF 방어](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html).
 
+### 서버에 배포
+
+Docker가 있는 서버 한 대와 그 서버를 가리키는 도메인, SMTP 계정이 필요합니다. 80번과 443번 포트를 열어 두세요. HTTPS 인증서는 Caddy가 자동으로 받고 갱신합니다.
+
+~~~bash
+git clone https://github.com/jwjp/php-mvc.git && cd php-mvc
+cp docker/production.env.example .env   # 도메인, DB 비밀번호, SMTP 정보를 채웁니다
+chmod 600 .env
+docker compose -f compose.prod.yaml up --detach --wait
+~~~
+
+이미지는 [릴리스](https://github.com/jwjp/php-mvc/releases)마다 `ghcr.io/jwjp/php-mvc`에 게시하며 amd64와 arm64를 지원합니다. 코드를 고쳐 쓴다면 `docker build -t ghcr.io/jwjp/php-mvc:내버전 .`으로 직접 만들고 `APP_VERSION`에 같은 태그를 넣으세요.
+
+| 할 일 | 명령 (`docker compose -f compose.prod.yaml` 뒤에) |
+| --- | --- |
+| 관리자 지정 | `exec app php bin/console.php user:role <아이디> admin` |
+| 업데이트 | `git pull` 후 `.env`의 `APP_VERSION`을 바꾸고 `pull`, `up --detach --wait`. 마이그레이션은 앱이 시작할 때 실행합니다 |
+| 바로 백업 | `exec backup sh /backup.sh` |
+| 복원 | `stop app scheduler`, `exec backup sh /restore.sh <파일 이름>`, `up --detach --wait` |
+| 로그 | `logs app backup scheduler` |
+
+- `backup`은 DB와 첨부 파일을 하루에 한 번 `./backups`에 묶어 저장하고 14일 동안 보관합니다. 같은 서버에만 있으면 서버가 고장 날 때 함께 잃으므로 다른 곳에도 복사하세요. 업데이트 전에도 바로 백업하세요.
+- `scheduler`는 `prune`을 하루에 한 번 실행합니다.
+- 세션, 첨부 파일, DB, 인증서는 볼륨에 있으므로 컨테이너를 다시 만들어도 남습니다. `down -v`는 이 볼륨을 모두 지웁니다.
+- DB 비밀번호는 DB를 처음 만들 때 정해집니다. 나중에 `.env`만 바꾸면 접속할 수 없습니다.
+
+새 버전을 게시하려면 `v1.2.3` 형식의 태그를 올립니다. GitHub Actions가 모든 테스트를 통과한 뒤 이미지를 게시합니다.
+
 ## 테스트
 
 ~~~bash
@@ -422,13 +459,15 @@ composer --working-dir=Variety/resources/libs test
 - `test:integration`: MySQL로 마이그레이션, 연결 공유와 시간대, 동시 시도 제한을, 시험용 서버로 SMTP 전송을 검사합니다.
 - `test:smoke`: 실제 HTTP 서버와 MySQL로 CRUD, CSRF, 요청 제한, 정적 파일 차단, soft delete, QueryBuilder 실행과 rollback, 운영 모드 오류 응답을 검사합니다.
 - `test:board`: 실제 HTTP 서버와 MySQL로 게시판의 가입, 이메일 인증, 로그인 시도 제한, 비밀번호 재설정·변경, 세션 교체, 글·댓글 작성과 escape, 작성자 권한, 페이지네이션을 검사합니다. `MAIL.TRANSPORT = log` 설정에서 메일 로그의 링크를 읽어 확인합니다. 테스트가 만든 회원, 글, 시도 기록은 종료 시 삭제합니다.
-- `test:community`: 검색, 첨부 파일, 관리자, 이메일 변경, 탈퇴를 `test:board`와 같은 방식으로 검사합니다.
+- `test:community`: 검색, 첨부 파일, 관리자와 회원 정지, 도배 방지, 이메일 변경, 탈퇴를 `test:board`와 같은 방식으로 검사합니다.
 
-각 테스트는 서로 독립적이므로 동시에 실행할 수 있습니다.
+`tests/browser/board.py`는 Docker로 실행한 앱을 Chrome으로 열어 가입, 메일의 확인 버튼, 글쓰기, 삭제 확인 창, CSP 오류를 검사합니다. Python으로 `pip install -r tests/browser/requirements.txt`를 실행한 뒤 사용하며, 앱 실행에는 필요하지 않습니다.
+
+각 PHP 테스트는 서로 독립적이므로 동시에 실행할 수 있습니다.
 
 테스트 DB 설정을 따로 준비하는 것을 권장합니다. `PHP_MVC_CONFIG`는 테스트와 자동 시작 서버 모두에 적용됩니다. 테스트가 만든 행은 종료 시 정리하고 QueryBuilder 상세 검사는 연결 전용 임시 테이블을 사용합니다. 테스트 계정에는 `CREATE TEMPORARY TABLES` 권한과, 임시 데이터베이스(`php_mvc_migrate_*`)를 만들고 지울 권한이 필요합니다.
 
-`lint`는 PHP 문법을, `analyse`는 PHPStan으로 타입을 검사합니다. GitHub Actions는 PHP 8.1·8.3·8.5와 MySQL 8.0·8.4·9에서 모든 검사를 실행하고, Docker 구성이 실제로 열리는지도 확인합니다.
+`lint`는 PHP 문법을, `analyse`는 PHPStan으로 타입을 검사합니다. GitHub Actions는 PHP 8.1·8.3·8.5와 MySQL 8.0·8.4·9에서 모든 검사를 실행하고, Docker 구성을 실제로 열어 브라우저로도 확인합니다.
 
 사용 중인 서버를 검사하려면 `PHP_MVC_BASE_URL`을 지정하세요. 서버와 테스트의 DB 설정은 같아야 합니다.
 
@@ -444,7 +483,7 @@ composer --working-dir=Variety/resources/libs test
 - `/modules` 제공과 npm 의존성, 중복 autoloader를 제거했습니다. Composer 설치 후 자체 PHP·CSS·JS만으로 실행합니다.
 - `/`는 이제 게시판 목록입니다. foo/bar 샘플 화면은 `/sample/view`에서 엽니다. 기존 DB에는 `php bin/console.php migrate`를 실행해 게시판 테이블을 추가하세요.
 - `database/schema.sql`은 `database/migrations`로 바뀌었습니다. 기존 DB에서도 `migrate`를 그대로 실행하면 됩니다.
-- 게시판에 새 컬럼과 `attachments` 테이블이 필요합니다. 코드를 받은 뒤 `php bin/console.php migrate`를 실행하세요.
+- 게시판에 새 컬럼(`users.suspended_at` 등)과 `attachments` 테이블이 필요합니다. 코드를 받은 뒤 `php bin/console.php migrate`를 실행하세요.
 - DB 연결의 시간대를 `APP.TIMEZONE`에 맞춥니다. DB 서버의 시간대가 이와 달랐다면 이전에 저장한 시각은 그 차이만큼 다르게 보입니다.
 - `RateLimiter`의 `tooMany()`와 `hit()`은 `attempt()` 하나로 바뀌었습니다.
 - View 변수 이름 `e`는 escape 함수로 예약되어 있습니다.

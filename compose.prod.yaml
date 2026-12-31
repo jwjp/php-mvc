@@ -1,0 +1,100 @@
+# 서버 한 대에서 HTTPS로 운영하는 구성입니다. README의 "서버에 배포"를 참고하세요.
+#   docker compose -f compose.prod.yaml up --detach --wait
+name: php-mvc-prod
+
+x-app: &app
+  image: ghcr.io/jwjp/php-mvc:${APP_VERSION:-latest}
+  restart: unless-stopped
+  environment: &app-environment
+    PHP_MVC_CONFIG: /app/docker/production.ini
+    # 80번 포트를 직접 열지 않으므로 Caddy가 알려 준 접속자 IP를 믿을 수 있습니다.
+    TRUST_PROXY: "1"
+    SITE_DOMAIN: ${SITE_DOMAIN:?.env에 SITE_DOMAIN을 넣으세요}
+    APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Seoul}
+    DB_PASSWORD: ${DB_PASSWORD:?.env에 DB_PASSWORD를 넣으세요}
+    MAIL_FROM: ${MAIL_FROM:?.env에 MAIL_FROM을 넣으세요}
+    SMTP_HOST: ${SMTP_HOST:?.env에 SMTP_HOST를 넣으세요}
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_ENCRYPTION: ${SMTP_ENCRYPTION:-starttls}
+    SMTP_USERNAME: ${SMTP_USERNAME:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  volumes:
+    - uploads:/app/storage/uploads
+    - sessions:/app/storage/sessions
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on:
+      app:
+        condition: service_healthy
+
+  app:
+    <<: *app
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # 하루에 한 번 만료된 토큰과 삭제한 글의 첨부 파일을 정리합니다.
+  scheduler:
+    <<: *app
+    user: www-data
+    init: true
+    command: ["sh", "-c", "while true; do php bin/console.php prune || true; sleep 86400; done"]
+    healthcheck:
+      disable: true
+    depends_on:
+      app:
+        condition: service_healthy
+
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: board
+      MYSQL_USER: board
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      # 초기화 중인 임시 서버는 TCP를 열지 않으므로 127.0.0.1로 확인합니다.
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h127.0.0.1 -uboard board -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  # 하루에 한 번 DB와 첨부 파일을 BACKUP_DIR에 백업합니다. 서버가 고장 날 때를 대비해 다른 곳에도 복사하세요.
+  backup:
+    image: mysql:8.4
+    restart: unless-stopped
+    init: true
+    entrypoint: ["sh", "-c", "while true; do sh /backup.sh || echo '백업 실패' >&2; sleep 86400; done"]
+    environment:
+      DB_PASSWORD: ${DB_PASSWORD}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      TZ: ${APP_TIMEZONE:-Asia/Seoul}
+    volumes:
+      - ./docker/backup.sh:/backup.sh:ro
+      - ./docker/restore.sh:/restore.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      - uploads:/app/storage/uploads
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  caddy:
+  db:
+  sessions:
+  uploads:

@@ -23,7 +23,7 @@ class UserModel extends Model
     /** 없는 아이디로 로그인할 때도 같은 시간이 걸리도록 비교에 쓰는 해시입니다. */
     private const DUMMY_HASH = '$2y$10$eHmsQcwfhSZkI/gFB5Gnv.lgR0mYXuTsmljdSFVfF2gIPtSkNiolG';
 
-    private const COLUMNS = 'id, login_id, display_name, email, email_verified_at, session_version, role';
+    private const COLUMNS = 'id, login_id, display_name, email, email_verified_at, session_version, role, suspended_at';
 
     /**
      * 비밀번호 규칙을 검사합니다. bcrypt는 72바이트 이후를 무시하므로 더 긴 비밀번호는 받지 않습니다.
@@ -237,7 +237,7 @@ class UserModel extends Model
     }
 
     /**
-     * 이메일 변경 링크를 확인하고 주소를 바꿉니다. 새 주소로 온 링크를 열었으므로 인증까지 끝난 것으로 처리합니다.
+     * 이메일 변경 링크를 확인하고 주소를 바꿉니다. 새 주소로 온 링크로 확인했으므로 인증까지 끝난 것으로 처리합니다.
      * 이전 주소로 보낸 재설정 링크 등 남은 토큰은 모두 무효로 합니다.
      *
      * @return array{user: array, previous: array}|string|null 바꾸기 전후의 회원. 그사이 다른 회원이 쓰면 'taken', 잘못된 링크면 null
@@ -281,7 +281,7 @@ class UserModel extends Model
             $this->pdo->prepare(
                 "UPDATE users SET login_id = CONCAT('deleted-', id), display_name = '탈퇴한 회원',
                  email = CONCAT('deleted-', id, '@invalid'), email_verified_at = NULL, password_hash = '',
-                 role = 'member', session_version = session_version + 1, deleted_at = NOW()
+                 role = 'member', suspended_at = NULL, session_version = session_version + 1, deleted_at = NOW()
                  WHERE id = :id AND deleted_at IS NULL"
             )->execute([':id' => $id]);
             $this->pdo->prepare('DELETE FROM auth_tokens WHERE user_id = :id')->execute([':id' => $id]);
@@ -300,8 +300,44 @@ class UserModel extends Model
         if ($id === false) {
             return false;
         }
-        $this->queryBuilder()->table('users')->update(['role' => $role])->where('id', '=', (int) $id)->exec();
+        $this->queryBuilder()->table('users')->update(['role' => $role] + ($role === self::ADMIN ? ['suspended_at' => null] : []))->where('id', '=', (int) $id)->exec();
         return true;
+    }
+
+    /**
+     * 회원을 정지하거나 해제합니다. 관리자를 정지하려 하면 false입니다.
+     */
+    public function setSuspended(int $id, bool $suspended): bool
+    {
+        if (!$suspended) {
+            $this->pdo->prepare('UPDATE users SET suspended_at = NULL WHERE id = :id')->execute([':id' => $id]);
+            return true;
+        }
+        // 확인과 변경을 한 쿼리로 처리해, 그사이 관리자가 된 회원을 정지하지 않습니다.
+        $this->pdo->prepare(
+            'UPDATE users SET suspended_at = COALESCE(suspended_at, NOW()) WHERE id = :id AND role <> :admin AND deleted_at IS NULL'
+        )->execute([':id' => $id, ':admin' => self::ADMIN]);
+        return ($this->find($id)['suspended_at'] ?? null) !== null;
+    }
+
+    /**
+     * 관리자 화면의 회원 목록. 정지한 회원과 최근 가입한 회원부터 보여 줍니다.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function members(string $query, int $limit = 50): array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT id, login_id, display_name, role, suspended_at FROM users
+             WHERE deleted_at IS NULL AND (login_id LIKE :login_id OR display_name LIKE :name)
+             ORDER BY suspended_at IS NULL, id DESC LIMIT :limit'
+        );
+        $pattern = '%' . addcslashes($query, '\\%_') . '%';
+        $statement->bindValue(':login_id', $pattern);
+        $statement->bindValue(':name', $pattern);
+        $statement->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $statement->execute();
+        return $statement->fetchAll();
     }
 
     private static function normalize(array $user): array

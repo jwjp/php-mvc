@@ -69,6 +69,12 @@ final class UploadedFile
         return (string) (new \finfo(FILEINFO_MIME_TYPE))->file($this->path);
     }
 
+    public function contents(): string
+    {
+        $contents = $this->error === UPLOAD_ERR_OK && is_uploaded_file($this->path) ? file_get_contents($this->path) : false;
+        return $contents === false ? throw new \RuntimeException('Unable to read the uploaded file.') : $contents;
+    }
+
     public function moveTo(string $target): void
     {
         if ($this->error !== UPLOAD_ERR_OK || !move_uploaded_file($this->path, $target)) {

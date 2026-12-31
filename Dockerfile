@@ -1,19 +1,22 @@
-# 체험과 개발용 이미지입니다. compose.yaml에서 MySQL, Mailpit과 함께 실행합니다.
-FROM composer:2 AS vendor
+# 로컬 체험(compose.yaml)과 운영(compose.prod.yaml)에서 함께 쓰는 이미지입니다.
+FROM --platform=$BUILDPLATFORM composer:2 AS vendor
 WORKDIR /app
 COPY Variety/resources/libs/composer.json Variety/resources/libs/composer.lock Variety/resources/libs/
 RUN composer --working-dir=Variety/resources/libs install --no-dev --no-interaction --ignore-platform-reqs
 
 FROM php:8.3-apache
-RUN docker-php-ext-install pdo_mysql \
-    && a2enmod rewrite \
+RUN docker-php-ext-install pdo_mysql opcache \
+    && a2enmod rewrite remoteip \
     && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 COPY docker/apache.conf /etc/apache2/sites-available/000-default.conf
 COPY docker/php.ini /usr/local/etc/php/conf.d/app.ini
 WORKDIR /app
 COPY . .
 COPY --from=vendor /app/Variety/resources/libs/vendor Variety/resources/libs/vendor
-RUN install -d -o www-data -g www-data storage/uploads
+RUN install -d -o www-data -g www-data storage/uploads \
+    && install -d -m 0700 -o www-data -g www-data storage/sessions
 ENV PHP_MVC_CONFIG=/app/docker/app.ini
 EXPOSE 80
-CMD ["sh", "-c", "php bin/console.php migrate && exec apache2-foreground"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s \
+    CMD curl -fsS -o /dev/null http://127.0.0.1/css/board.css
+CMD ["sh", "-c", "php bin/console.php migrate && exec apache2-foreground ${TRUST_PROXY:+-DTRUST_PROXY}"]

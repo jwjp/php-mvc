@@ -53,9 +53,15 @@ try {
     $statement = $pdo->prepare('SELECT COUNT(*) FROM auth_tokens WHERE user_id = ? AND token_hash = ?');
     $statement->execute([$ownerId, hash('sha256', $token)]);
     verify((int) $statement->fetchColumn() === 1, 'Only the token hash must be stored.');
-    $response = page('GET', $link);
+    // 메일 보안 검사가 링크를 여러 번 열어도 인증되거나 토큰이 쓰이면 안 됩니다.
+    for ($i = 0; $i < 2; $i++) {
+        $response = page('GET', $link);
+        verify($response['status'] === 200 && str_contains($response['raw'], 'name="token" value="' . $token . '"'), 'Opening the link must only show a button.');
+    }
+    verify(page('GET', '/posts/new')['status'] === 403, 'Opening the link must not verify the address.');
+    $response = confirmLink($link);
     verify($response['status'] === 303 && $response['headers']['location'] === '/', 'Verification must redirect away from the token URL.');
-    verify(page('GET', $link)['status'] === 400, 'Verification links must work once.');
+    verify(confirmLink($link)['status'] === 400 && page('GET', $link)['status'] === 400, 'Verification links must work once.');
     verify(page('GET', '/verify-email?token=' . str_repeat('a', 64))['status'] === 400, 'Unknown tokens must fail.');
     verify(page('GET', '/posts/new')['status'] === 200, 'Verified users must be able to write.');
     verify(str_contains(page('GET', '/account')['raw'], '인증됨'), 'The account page must show the verified state.');

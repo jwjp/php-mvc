@@ -25,9 +25,13 @@ $error = static function (string $name) use ($errors, $e): string {
             </form>
         <?php endif ?>
     </dd>
+    <?php if ($currentUser['suspended_at'] !== null): ?>
+        <dt>상태</dt>
+        <dd><span class="badge warn">정지됨</span> 글과 댓글을 쓰거나 고칠 수 없습니다.</dd>
+    <?php endif ?>
     <?php if ($currentUser['role'] === 'admin'): ?>
         <dt>역할</dt>
-        <dd>관리자</dd>
+        <dd>관리자 <a href="/admin/members">회원 관리</a></dd>
     <?php endif ?>
 </dl>
 
@@ -60,7 +64,7 @@ $error = static function (string $name) use ($errors, $e): string {
     <label for="email">새 이메일</label>
     <input id="email" name="email" type="email" autocomplete="email" required maxlength="254" value="<?= $e($newEmail ?? '') ?>" <?= $field('email') ?>>
     <?= $error('email') ?>
-    <p class="hint">새 주소로 보낸 메일의 링크를 열면 바뀝니다.</p>
+    <p class="hint">새 주소로 보낸 메일의 링크에서 확인하면 바뀝니다.</p>
 
     <label for="emailPassword">현재 비밀번호</label>
     <input id="emailPassword" name="emailPassword" type="password" autocomplete="current-password" required <?= $field('emailPassword') ?>>

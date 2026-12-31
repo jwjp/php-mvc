@@ -54,6 +54,13 @@ function lastMailLink(string $to, string $path): ?string
     return $found;
 }
 
+/** 메일 링크를 열고 확인 버튼을 누른 것처럼 POST합니다. */
+function confirmLink(string $link): array
+{
+    [$path, $query] = explode('?token=', $link);
+    return page('POST', $path, ['token' => $query]);
+}
+
 function mailCount(string $to): int
 {
     $log = is_file(mailLogPath()) ? (string) file_get_contents(mailLogPath()) : '';
@@ -95,6 +102,11 @@ function cleanUpBoard(PDO $pdo, string $startedAt, array $loginIds): void
     $hashes = array_map(static fn (string $bucket): string => hash('sha256', $bucket . "\0" . '127.0.0.1'), ['login-ip', 'reset-ip', 'signup-ip']);
     foreach ($loginIds as $loginId) {
         $hashes[] = hash('sha256', "login-id\0" . $loginId);
+    }
+    foreach ($createdUserIds as $id) {
+        foreach (['post-user', 'file-user', 'comment-user'] as $bucket) {
+            $hashes[] = hash('sha256', $bucket . "\0" . $id);
+        }
     }
     $placeholders = implode(',', array_fill(0, count($hashes), '?'));
     $pdo->prepare("DELETE FROM rate_limits WHERE created_at >= ? AND key_hash IN ({$placeholders})")

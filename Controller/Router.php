@@ -8,6 +8,7 @@ use Controller\Board\Auth;
 use Controller\Board\AuthController;
 use Controller\Board\CommentController;
 use Controller\Board\ErrorController;
+use Controller\Board\MemberController;
 use Controller\Board\PasswordController;
 use Controller\Board\PostController;
 use Controller\Sample\SampleController;
@@ -23,6 +24,8 @@ class Router extends RouterImpl
         $this->execute('/signup', AuthController::class, 'signup');
         $this->execute('/login', AuthController::class, 'login');
         $this->execute('/logout', AuthController::class, 'logout');
+        $this->execute('/verify-email', AccountController::class, 'verifyEmail');
+        $this->execute('/account/email/confirm', AccountController::class, 'confirmEmailChange');
         $this->execute('/account/password', AccountController::class, 'changePassword');
         $this->execute('/account/verify-email', AccountController::class, 'resendVerification');
         $this->execute('/account/email', AccountController::class, 'requestEmailChange');
@@ -48,8 +51,9 @@ class Router extends RouterImpl
         $this->execute('/signup', AuthController::class, 'signupForm');
         $this->execute('/login', AuthController::class, 'loginForm');
         $this->execute('/account', AccountController::class, 'show');
-        $this->execute('/verify-email', AccountController::class, 'verifyEmail');
-        $this->execute('/account/email/confirm', AccountController::class, 'confirmEmailChange');
+        $this->execute('/verify-email', AccountController::class, 'verifyEmailForm');
+        $this->execute('/account/email/confirm', AccountController::class, 'confirmEmailChangeForm');
+        $this->execute('/admin/members', MemberController::class, 'index');
         $this->execute('/attachments/{attachmentId}', AttachmentController::class, 'show');
         $this->execute('/password/forgot', PasswordController::class, 'forgotForm');
         $this->execute('/password/reset', PasswordController::class, 'resetForm');
@@ -69,6 +73,7 @@ class Router extends RouterImpl
     protected function put(): static
     {
         $this->execute('/posts/{postId}', PostController::class, 'update');
+        $this->execute('/admin/members/{memberId}/suspension', MemberController::class, 'suspend');
 
         $this->execute('/foo/{fooId}', SampleController::class, 'updateFooById');
         $this->execute('/bar/{barId}', SampleController::class, 'updateBarById');
@@ -80,6 +85,7 @@ class Router extends RouterImpl
     {
         $this->execute('/posts/{postId}', PostController::class, 'destroy');
         $this->execute('/comments/{commentId}', CommentController::class, 'destroy');
+        $this->execute('/admin/members/{memberId}/suspension', MemberController::class, 'unsuspend');
 
         $this->execute('/foo/{fooId}', SampleController::class, 'deleteFooByIdWithQB');
         $this->execute('/bar/{barId}', SampleController::class, 'deleteBarById');
