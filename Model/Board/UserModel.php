@@ -20,9 +20,6 @@ class UserModel extends Model
     public const ADMIN = 'admin';
     public const ROLES = ['member', self::ADMIN];
 
-    /** 없는 아이디로 로그인할 때도 같은 시간이 걸리도록 비교에 쓰는 해시입니다. */
-    private const DUMMY_HASH = '$2y$10$eHmsQcwfhSZkI/gFB5Gnv.lgR0mYXuTsmljdSFVfF2gIPtSkNiolG';
-
     private const COLUMNS = 'id, login_id, display_name, email, email_verified_at, session_version, role, suspended_at';
 
     /**
@@ -112,8 +109,10 @@ class UserModel extends Model
         $statement->execute([':login_id' => strtolower(trim($loginId))]);
         $user = $statement->fetch();
 
-        $valid = password_verify($password, $user['password_hash'] ?? self::DUMMY_HASH);
-        if ($user === false || !$valid) {
+        // 없는 아이디도 비밀번호를 비교할 때와 같은 시간이 걸리게 합니다.
+        // 고정된 해시와 비교하면 PHP가 기본 비용을 올릴 때(8.4: 10 -> 12) 시간이 달라집니다.
+        $hash = $user === false ? password_hash($password, PASSWORD_DEFAULT) : $user['password_hash'];
+        if ($user === false || !password_verify($password, $hash)) {
             return null;
         }
         if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
