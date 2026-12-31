@@ -24,7 +24,8 @@ $usage = <<<'TEXT'
   routes             등록된 라우트 목록
   user:role <아이디> <member|admin>
                      회원의 역할 변경. admin은 모든 글과 댓글을 삭제할 수 있음
-  prune              만료된 메일 토큰, 오래된 시도 기록, 삭제한 지 30일 지난 글의 첨부 파일 삭제
+  prune              만료된 메일 토큰, 오래된 시도 기록, 처리한 지 30일 지난 신고,
+                     삭제한 지 30일 지난 글과 댓글, 첨부 파일을 완전히 삭제
 
 TEXT;
 
@@ -87,7 +88,9 @@ try {
                 array_map($storage->delete(...), $names);
                 $files += count($names);
             }
-            echo "메일 토큰 {$tokens}개, 시도 기록 {$attempts}개, 첨부 파일 {$files}개를 지웠습니다.\n";
+            $posts = (new PostModel($config))->pruneDeleted(30);
+            $reports = $pdo->exec('DELETE FROM reports WHERE resolved_at < NOW() - INTERVAL 30 DAY');
+            echo "메일 토큰 {$tokens}개, 시도 기록 {$attempts}개, 신고 {$reports}개, 글과 댓글 {$posts}개, 첨부 파일 {$files}개를 지웠습니다.\n";
             break;
 
         case 'help':

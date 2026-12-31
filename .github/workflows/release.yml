@@ -1,20 +1,48 @@
 name: Release
 
 # v1.2.3 태그를 올리면 모든 테스트를 통과한 뒤 컨테이너 이미지를 게시합니다.
+# 매주 최신 릴리스를 같은 버전으로 다시 만들어 PHP와 운영체제의 보안 업데이트를 반영합니다.
 on:
   push:
     tags: ['v*.*.*']
+  schedule:
+    - cron: '17 18 * * 0' # 월요일 03:17 (한국 시간)
+  workflow_dispatch:
+
+concurrency:
+  group: release
 
 permissions:
   contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          fi
+          echo "$tag" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+'
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: version
     uses: ./.github/workflows/tests.yml
+    with:
+      ref: ${{ needs.version.outputs.tag }}
 
   # 에뮬레이션은 매우 느리므로 아키텍처마다 같은 종류의 실행기에서 만듭니다.
   image:
-    needs: test
+    needs: [version, test]
     strategy:
       matrix:
         include:
@@ -32,6 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.version.outputs.tag }}
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -40,15 +69,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           provenance: false
+          pull: true
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.revision=${{ steps.commit.outputs.sha }}
+            org.opencontainers.image.version=${{ needs.version.outputs.tag }}
             org.opencontainers.image.licenses=Unlicense
           outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
 
@@ -57,7 +90,7 @@ jobs:
 
   # 두 이미지를 하나의 태그(1.2.3, 1.2, latest)로 묶습니다.
   publish:
-    needs: image
+    needs: [version, image]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -66,6 +99,7 @@ jobs:
       IMAGE: ghcr.io/${{ github.repository }}
       AMD64: ${{ needs.image.outputs.amd64 }}
       ARM64: ${{ needs.image.outputs.arm64 }}
+      TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -74,6 +108,19 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           docker buildx imagetools create --tag "$IMAGE:$version" --tag "$IMAGE:${version%.*}" --tag "$IMAGE:latest" "$IMAGE@$AMD64" "$IMAGE@$ARM64"
           docker buildx imagetools inspect "$IMAGE:$version"
+
+  # 고친 버전이 나와 있는 심각한 취약점이 남아 있으면 실패로 알립니다. 새 이미지는 이미 이전보다 낫기 때문에 게시한 뒤에 검사합니다.
+  scan:
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          docker run --rm anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 \
+            "registry:ghcr.io/$GITHUB_REPOSITORY:${TAG#v}" --only-fixed --fail-on critical

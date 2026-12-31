@@ -22,7 +22,7 @@ class AuthController extends BoardController
         if (Auth::user() !== null) {
             return Response::redirect('/');
         }
-        return $this->page('signup', '회원 가입', ['values' => ['loginId' => '', 'displayName' => '', 'email' => '']]);
+        return $this->signupPage(['loginId' => '', 'displayName' => '', 'email' => '']);
     }
 
     /** POST /signup */
@@ -33,23 +33,25 @@ class AuthController extends BoardController
         $email = $this->text('email');
         $password = $this->text('password');
         $errors = UserModel::signupErrors($loginId, $displayName, $email, $password, $this->text('passwordConfirm'));
+        $values = ['loginId' => $loginId, 'displayName' => $displayName, 'email' => $email];
+        if ($errors !== []) {
+            return $this->signupPage($values, $errors, 422);
+        }
 
         $limiter = new RateLimiter($this->environments);
-        if ($errors === [] && $limiter->attempt('signup-ip', Auth::clientIp(), self::SIGNUP_IP_LIMIT, 60) === null) {
-            return $this->page('signup', '회원 가입', [
-                'values' => ['loginId' => $loginId, 'displayName' => $displayName, 'email' => $email],
-                'errors' => ['form' => '가입 시도가 너무 많습니다. 1시간 뒤에 다시 시도하세요.'],
-            ], 429);
+        if ($limiter->attempt('signup-ip', Auth::clientIp(), self::SIGNUP_IP_LIMIT, 60) === null) {
+            return $this->signupPage($values, ['form' => '가입 시도가 너무 많습니다. 1시간 뒤에 다시 시도하세요.'], 429);
+        }
+        $botError = (new HumanCheck($this->environments))
+            ->error($this->text(HumanCheck::TRAP), $this->text('cf-turnstile-response'), Auth::clientIp());
+        if ($botError !== null) {
+            return $this->signupPage($values, ['form' => $botError], 422);
         }
 
-        $result = $errors === [] ? $this->users()->create($loginId, $displayName, $email, $password) : null;
+        $result = $this->users()->create($loginId, $displayName, $email, $password);
         if (is_string($result)) {
-            $errors[$result] = $result === 'email' ? '이미 사용 중인 이메일입니다.' : '이미 사용 중인 아이디입니다.';
-        }
-        if ($errors !== []) {
-            return $this->page('signup', '회원 가입', [
-                'values' => ['loginId' => $loginId, 'displayName' => $displayName, 'email' => $email],
-                'errors' => $errors,
+            return $this->signupPage($values, [
+                $result => $result === 'email' ? '이미 사용 중인 이메일입니다.' : '이미 사용 중인 아이디입니다.',
             ], 422);
         }
 
@@ -63,6 +65,14 @@ class AuthController extends BoardController
             return $this->redirectWith('/account', '가입을 마쳤지만 인증 메일을 보내지 못했습니다. 잠시 뒤 다시 보내 주세요.');
         }
         return $this->redirectWith('/', '가입을 마쳤습니다. ' . $email . '으로 보낸 인증 메일의 링크에서 이메일 인증을 마쳐 주세요.');
+    }
+
+    private function signupPage(array $values, array $errors = [], int $status = 200): Response
+    {
+        $check = new HumanCheck($this->environments);
+        return $this->page('signup', '회원 가입', [
+            'values' => $values, 'errors' => $errors, 'siteKey' => $check->siteKey,
+        ], $status, $check->headers());
     }
 
     /** GET /login */

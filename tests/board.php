@@ -38,6 +38,10 @@ try {
     verify(str_contains($response['raw'], 'Tester ' . $ownerLogin) && str_contains($response['raw'], '가입을 마쳤습니다'), 'Signed-in users must see their name and the flash message.');
     $response = page('GET', '/');
     verify(!str_contains($response['raw'], '가입을 마쳤습니다'), 'Flash messages must be shown once.');
+    $trapped = ['loginId' => 'bot_' . $suffix, 'displayName' => 'Bot', 'email' => "bot_{$suffix}@example.test", 'password' => $password, 'passwordConfirm' => $password, 'website' => 'https://spam.example'];
+    verify(page('POST', '/signup', $trapped)['status'] === 422 && mailCount("bot_{$suffix}@example.test") === 0, 'Filling the hidden field must not create an account.');
+    $response = page('GET', '/privacy');
+    verify($response['status'] === 200 && !str_contains($response['raw'], 'Turnstile'), 'The privacy page must only list services in use.');
     pass('signup validates input, starts a new session and shows a one-time message');
 
     // 이메일 인증

@@ -7,6 +7,7 @@ use Controller\Csrf;
 use Controller\HttpException;
 use Controller\Response;
 use Model\Board\PostModel;
+use Model\Board\ReportModel;
 use Model\Board\Text;
 use Model\Board\UserModel;
 
@@ -18,7 +19,7 @@ abstract class BoardController extends Controller
     /**
      * 게시판 공통 헤더·푸터로 화면을 그립니다. 로그인 회원, CSRF 토큰, 알림 메시지를 함께 넘깁니다.
      */
-    protected function page(string $view, string $title, array $variables = [], int $status = 200): Response
+    protected function page(string $view, string $title, array $variables = [], int $status = 200, array $headers = []): Response
     {
         $flash = $_SESSION['flash'] ?? null;
         unset($_SESSION['flash']);
@@ -29,9 +30,10 @@ abstract class BoardController extends Controller
             'csrfToken' => Csrf::token(),
             'flash' => is_string($flash) ? $flash : null,
             'errors' => [],
+            'openReports' => Auth::isAdmin() ? $this->reports()->openCount() : 0,
         ], 'boardHeader', 'boardFooter');
 
-        return $status === 200 ? $response : Response::html($response->body, $status);
+        return $status === 200 && $headers === [] ? $response : Response::html($response->body, $status, $headers);
     }
 
     /**
@@ -64,6 +66,12 @@ abstract class BoardController extends Controller
 
     private ?PostModel $posts = null;
     private ?UserModel $users = null;
+    private ?ReportModel $reports = null;
+
+    protected function reports(): ReportModel
+    {
+        return $this->reports ??= new ReportModel($this->environments);
+    }
 
     protected function users(): UserModel
     {

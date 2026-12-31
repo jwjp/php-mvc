@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= $e($title) ?> · PHP MVC 게시판</title>
-    <link rel="stylesheet" href="/css/board.css?v=4">
+    <link rel="stylesheet" href="/css/board.css?v=5">
     <script type="module" src="/js/board.js?v=1"></script>
 </head>
 <body>
@@ -13,6 +13,7 @@
         <a class="site-name" href="/">PHP MVC 게시판</a>
         <nav class="site-nav" aria-label="계정">
             <?php if ($currentUser !== null): ?>
+                <?php if ($openReports > 0): ?><a href="/admin/reports">신고 <?= $e($openReports) ?></a><?php endif ?>
                 <a class="site-user" href="/account"><?= $e($currentUser['display_name']) ?></a>
                 <form method="post" action="/logout">
                     <input type="hidden" name="_csrf" value="<?= $e($csrfToken) ?>">

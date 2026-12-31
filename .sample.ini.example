@@ -11,6 +11,15 @@ SESSION_SECURE = false
 ; Absolute site URL used in e-mail links. Do not derive it from the Host header.
 BASE_URL = "http://127.0.0.1:8088"
 
+; Shown on /privacy. Edit Variety/paint/board/privacy.php to match how you run the site.
+OPERATOR = ""
+CONTACT_EMAIL = ""
+
+; Optional Cloudflare Turnstile on the signup page. Leave both empty to turn it off.
+[TURNSTILE]
+SITE_KEY = ""
+SECRET_KEY = ""
+
 [DATABASE]
 HOST = localhost
 PORT = 3306

@@ -11,6 +11,11 @@ $error = static function (string $name) use ($errors, $e): string {
     <input type="hidden" name="_csrf" value="<?= $e($csrfToken) ?>">
     <?php if (isset($errors['form'])): ?><p class="field-error" role="alert"><?= $e($errors['form']) ?></p><?php endif ?>
 
+    <div class="trap" aria-hidden="true">
+        <label for="website">비워 두세요</label>
+        <input id="website" name="website" tabindex="-1" autocomplete="off">
+    </div>
+
     <label for="loginId">아이디</label>
     <input id="loginId" name="loginId" autocomplete="username" required maxlength="30" value="<?= $e($values['loginId']) ?>" <?= $field('loginId') ?>>
     <?= $error('loginId') ?>
@@ -33,6 +38,13 @@ $error = static function (string $name) use ($errors, $e): string {
     <label for="passwordConfirm">비밀번호 확인</label>
     <input id="passwordConfirm" name="passwordConfirm" type="password" autocomplete="new-password" required <?= $field('passwordConfirm') ?>>
     <?= $error('passwordConfirm') ?>
+
+    <?php if ($siteKey !== null): ?>
+        <div class="human-check cf-turnstile" data-sitekey="<?= $e($siteKey) ?>"></div>
+        <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+        <noscript><p class="field-error">가입하려면 JavaScript를 켜 주세요. 자동 가입을 막는 데 씁니다.</p></noscript>
+    <?php endif ?>
+    <p class="hint">가입하면 <a href="/privacy">개인정보 처리방침</a>에 적힌 대로 정보를 처리합니다.</p>
 
     <div class="form-actions">
         <a href="/login">이미 회원인가요?</a>
