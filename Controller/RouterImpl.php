@@ -75,11 +75,18 @@ abstract class RouterImpl
         if ($maxBytes < 1) {
             throw new \LogicException('APP.MAX_BODY_BYTES must be positive.');
         }
-        if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > $maxBytes) {
+        $contentType = strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0]));
+        $limit = $maxBytes;
+        if ($contentType === 'multipart/form-data') {
+            // 파일을 받는 multipart에는 별도 제한을 씁니다. post_max_size를 넘으면 PHP가 본문을 버리므로 함께 확인합니다.
+            $limit = max($maxBytes, (int) ($this->environments['APP']['MAX_UPLOAD_BYTES'] ?? 27262976));
+            $postMax = UploadedFile::iniBytes('post_max_size');
+            $limit = $postMax > 0 ? min($limit, $postMax) : $limit;
+        }
+        if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > $limit) {
             throw new HttpException('요청 본문이 너무 큽니다.', 413);
         }
 
-        $contentType = strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0]));
         if ($contentType === 'multipart/form-data') {
             if ($method !== 'POST') {
                 throw new HttpException('multipart 요청에는 POST와 _method를 사용하세요.', 415);

@@ -13,6 +13,8 @@ services:
       DB_NAME: sample
       DB_USER: app
       DB_PASSWORD: local-only
+    volumes:
+      - uploads:/app/storage/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -42,3 +44,4 @@ services:
 
 volumes:
   db:
+  uploads:

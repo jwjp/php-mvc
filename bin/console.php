@@ -5,6 +5,9 @@ declare(strict_types=1);
 // 관리 명령. 예: php bin/console.php migrate
 
 use Controller\Router;
+use Model\Board\AttachmentStorage;
+use Model\Board\PostModel;
+use Model\Board\UserModel;
 use Model\Database;
 use Model\Migrator;
 
@@ -19,7 +22,9 @@ $usage = <<<'TEXT'
   migrate            DB를 만들고 아직 실행하지 않은 마이그레이션을 실행
   migrate:status     마이그레이션 실행 여부
   routes             등록된 라우트 목록
-  prune              만료된 메일 토큰과 오래된 시도 기록 삭제
+  user:role <아이디> <member|admin>
+                     회원의 역할 변경. admin은 모든 글과 댓글을 삭제할 수 있음
+  prune              만료된 메일 토큰, 오래된 시도 기록, 삭제한 지 30일 지난 글의 첨부 파일 삭제
 
 TEXT;
 
@@ -60,12 +65,29 @@ try {
             }
             break;
 
+        case 'user:role':
+            if (!isset($argv[2], $argv[3])) {
+                throw new RuntimeException('php bin/console.php user:role <아이디> <member|admin>');
+            }
+            if (!(new UserModel($environments()))->setRole($argv[2], $argv[3])) {
+                throw new RuntimeException("'{$argv[2]}' 회원을 찾을 수 없습니다.");
+            }
+            echo "{$argv[2]} 회원의 역할을 {$argv[3]}(으)로 바꿨습니다.\n";
+            break;
+
         case 'prune':
-            $pdo = Database::connect($environments());
+            $config = $environments();
+            $pdo = Database::connect($config);
             // 재전송 간격 확인(sentRecently)에 최근 토큰이 필요하므로 하루가 지난 것만 지웁니다.
             $tokens = $pdo->exec('DELETE FROM auth_tokens WHERE expires_at < NOW() - INTERVAL 1 DAY OR used_at < NOW() - INTERVAL 1 DAY');
             $attempts = $pdo->exec('DELETE FROM rate_limits WHERE created_at < NOW() - INTERVAL 1 DAY');
-            echo "메일 토큰 {$tokens}개, 시도 기록 {$attempts}개를 지웠습니다.\n";
+            $storage = new AttachmentStorage($config);
+            $files = 0;
+            while (($names = (new PostModel($config))->pruneAttachments(30)) !== []) {
+                array_map($storage->delete(...), $names);
+                $files += count($names);
+            }
+            echo "메일 토큰 {$tokens}개, 시도 기록 {$attempts}개, 첨부 파일 {$files}개를 지웠습니다.\n";
             break;
 
         case 'help':

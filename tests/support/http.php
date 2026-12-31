@@ -56,7 +56,10 @@ function request(string $baseUrl, string $method, string $path, mixed $body = nu
         } elseif ($contentType === 'application/x-www-form-urlencoded' && is_array($body)) {
             $body = http_build_query($body);
         }
-        $headers[] = 'Content-Type: ' . $contentType;
+        // multipart는 cURL이 boundary를 포함한 Content-Type을 직접 만듭니다.
+        if ($contentType !== 'multipart/form-data') {
+            $headers[] = 'Content-Type: ' . $contentType;
+        }
         curl_setopt($curl, CURLOPT_POSTFIELDS, $body);
     }
 
@@ -153,7 +156,7 @@ function startServer(): void
     }
 
     $serverProcess = proc_open(
-        [PHP_BINARY, '-S', '127.0.0.1:' . $url['port'], '-t', 'public', 'dev-server.php'],
+        [PHP_BINARY, '-d', 'display_errors=0', '-d', 'upload_max_filesize=1M', '-d', 'post_max_size=3M', '-S', '127.0.0.1:' . $url['port'], '-t', 'public', 'dev-server.php'],
         [
             0 => ['pipe', 'r'],
             1 => ['file', $serverLog = tempnam(sys_get_temp_dir(), 'php-mvc-test-'), 'a'],

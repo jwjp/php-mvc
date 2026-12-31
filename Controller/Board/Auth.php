@@ -77,6 +77,24 @@ final class Auth
         return $user;
     }
 
+    /** 작성자이거나 관리자이면 삭제할 수 있습니다. 수정은 작성자만 할 수 있습니다. */
+    public static function canDelete(array $record): bool
+    {
+        return self::$user !== null
+            && ((int) $record['user_id'] === self::$user['id'] || self::$user['role'] === UserModel::ADMIN);
+    }
+
+    /**
+     * @throws HttpException
+     */
+    public static function requireDelete(array $record): void
+    {
+        self::require();
+        if (!self::canDelete($record)) {
+            throw new HttpException('작성자만 수정하거나 삭제할 수 있습니다.', 403);
+        }
+    }
+
     public static function login(array $user): void
     {
         // 로그인 전 세션 ID를 재사용하지 못하게 새 ID를 발급하고, CSRF 토큰도 새로 만듭니다.

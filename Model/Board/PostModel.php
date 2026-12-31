@@ -45,22 +45,27 @@ class PostModel extends Model
     }
 
     /**
-     * 최신 글부터 한 페이지를 반환합니다.
+     * 최신 글부터 한 페이지를 반환합니다. 검색어의 모든 단어가 제목이나 본문에 있는 글만 찾습니다.
      *
      * @return array{items: list<array<string, mixed>>, total: int}
      */
-    public function page(int $page, int $perPage): array
+    public function page(int $page, int $perPage, string $query = ''): array
     {
-        $qb = $this->queryBuilder();
-        $total = (int) $qb->table('posts')
-            ->select('COUNT(*) AS total')
-            ->where('deleted_at', '=', null)
-            ->exec()[0]['total'];
+        $patterns = Text::searchPatterns($query);
+        $filter = static function (QueryBuilder $qb) use ($patterns): QueryBuilder {
+            $qb->where('p.deleted_at', '=', null);
+            foreach ($patterns as $pattern) {
+                $qb->where('p.title', 'LIKE', $pattern, 'OR')->where('p.body', 'LIKE', $pattern, 'END OR');
+            }
+            return $qb;
+        };
 
-        $items = $qb->table('posts p')
+        $qb = $this->queryBuilder();
+        $total = (int) $filter($qb->table('posts p')->select('COUNT(*) AS total'))->exec()[0]['total'];
+
+        $items = $filter($qb->table('posts p')
             ->select('p.id', 'p.title', 'p.created_at', 'u.display_name AS author')
-            ->join('users u', 'INNER', 'u.id', '=', 'p.user_id')
-            ->where('p.deleted_at', '=', null)
+            ->join('users u', 'INNER', 'u.id', '=', 'p.user_id'))
             ->orderBy('p.id', 'DESC')
             ->limit($perPage)
             ->offset(($page - 1) * $perPage)
@@ -102,20 +107,95 @@ class PostModel extends Model
         return $rows[0] ?? null;
     }
 
-    public function create(int $userId, string $title, string $body): int
+    /**
+     * @param list<array<string, mixed>> $attachments AttachmentStorage::store()의 결과
+     */
+    public function create(int $userId, string $title, string $body, array $attachments = []): int
     {
-        return (int) $this->queryBuilder()->table('posts')
-            ->insert(['user_id' => $userId, 'title' => $title, 'body' => $body])
+        return $this->queryBuilder()->transaction(function (QueryBuilder $qb) use ($userId, $title, $body, $attachments): int {
+            $id = (int) $qb->table('posts')
+                ->insert(['user_id' => $userId, 'title' => $title, 'body' => $body])
+                ->exec();
+            $this->addAttachments($qb, $id, $attachments);
+            return $id;
+        });
+    }
+
+    /**
+     * 글을 고치고 첨부 파일을 추가하거나 뺍니다.
+     *
+     * @param list<array<string, mixed>> $added AttachmentStorage::store()의 결과
+     * @param list<int> $removedIds 뺄 첨부 파일 ID
+     */
+    public function update(int $id, string $title, string $body, array $added = [], array $removedIds = []): void
+    {
+        $this->queryBuilder()->transaction(function (QueryBuilder $qb) use ($id, $title, $body, $added, $removedIds): void {
+            $qb->table('posts')
+                ->update(['title' => $title, 'body' => $body])
+                ->where('id', '=', $id)
+                ->where('deleted_at', '=', null)
+                ->exec();
+            if ($removedIds !== []) {
+                $qb->table('attachments')->delete()->where('post_id', '=', $id)->where('id', 'IN', $removedIds)->exec();
+            }
+            $this->addAttachments($qb, $id, $added);
+        });
+    }
+
+    private function addAttachments(QueryBuilder $qb, int $postId, array $attachments): void
+    {
+        foreach ($attachments as $attachment) {
+            $qb->table('attachments')->insert(['post_id' => $postId] + $attachment)->exec();
+        }
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function attachments(int $postId): array
+    {
+        return $this->queryBuilder()->table('attachments')
+            ->select('id', 'stored_name', 'original_name', 'mime', 'size')
+            ->where('post_id', '=', $postId)
+            ->orderBy('id')
             ->exec();
     }
 
-    public function update(int $id, string $title, string $body): void
+    /**
+     * 삭제된 글의 첨부 파일은 찾지 않습니다.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findAttachment(int $id): ?array
     {
-        $this->queryBuilder()->table('posts')
-            ->update(['title' => $title, 'body' => $body])
-            ->where('id', '=', $id)
-            ->where('deleted_at', '=', null)
+        $rows = $this->queryBuilder()->table('attachments a')
+            ->select('a.stored_name', 'a.original_name', 'a.mime')
+            ->join('posts p', 'INNER', 'p.id', '=', 'a.post_id')
+            ->where('a.id', '=', $id)
+            ->where('p.deleted_at', '=', null)
             ->exec();
+        return $rows[0] ?? null;
+    }
+
+    /**
+     * 삭제한 지 오래된 글의 첨부 파일을 지우고 저장된 이름을 반환합니다. 콘솔의 prune 명령이 사용합니다.
+     *
+     * @return list<string>
+     */
+    public function pruneAttachments(int $days): array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT a.id, a.stored_name FROM attachments a JOIN posts p ON p.id = a.post_id
+             WHERE p.deleted_at < NOW() - INTERVAL :days DAY ORDER BY a.id LIMIT 1000'
+        );
+        $statement->bindValue(':days', $days, PDO::PARAM_INT);
+        $statement->execute();
+        $rows = $statement->fetchAll();
+        if ($rows !== []) {
+            $this->queryBuilder()->table('attachments')->delete()
+                ->where('id', 'IN', array_map(static fn (array $row): int => (int) $row['id'], $rows))->exec();
+        }
+        return array_column($rows, 'stored_name');
     }
 
     /**

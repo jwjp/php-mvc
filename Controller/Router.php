@@ -3,6 +3,7 @@
 namespace Controller;
 
 use Controller\Board\AccountController;
+use Controller\Board\AttachmentController;
 use Controller\Board\Auth;
 use Controller\Board\AuthController;
 use Controller\Board\CommentController;
@@ -24,6 +25,8 @@ class Router extends RouterImpl
         $this->execute('/logout', AuthController::class, 'logout');
         $this->execute('/account/password', AccountController::class, 'changePassword');
         $this->execute('/account/verify-email', AccountController::class, 'resendVerification');
+        $this->execute('/account/email', AccountController::class, 'requestEmailChange');
+        $this->execute('/account/delete', AccountController::class, 'deleteAccount');
         $this->execute('/password/forgot', PasswordController::class, 'sendResetLink');
         $this->execute('/password/reset', PasswordController::class, 'reset');
 
@@ -46,6 +49,8 @@ class Router extends RouterImpl
         $this->execute('/login', AuthController::class, 'loginForm');
         $this->execute('/account', AccountController::class, 'show');
         $this->execute('/verify-email', AccountController::class, 'verifyEmail');
+        $this->execute('/account/email/confirm', AccountController::class, 'confirmEmailChange');
+        $this->execute('/attachments/{attachmentId}', AttachmentController::class, 'show');
         $this->execute('/password/forgot', PasswordController::class, 'forgotForm');
         $this->execute('/password/reset', PasswordController::class, 'resetForm');
 

@@ -7,7 +7,8 @@
         "ext-json": "*",
         "ext-mbstring": "*",
         "ext-pdo": "*",
-        "ext-pdo_mysql": "*"
+        "ext-pdo_mysql": "*",
+        "ext-fileinfo": "*"
     },
     "require-dev": {
         "ext-curl": "*",
@@ -24,15 +25,17 @@
             "@test:unit",
             "@test:integration",
             "@test:smoke",
-            "@test:board"
+            "@test:board",
+            "@test:community"
         ],
         "test:unit": "@php ../../../tests/unit.php",
         "test:smoke": "@php ../../../tests/smoke.php",
         "test:board": "@php ../../../tests/board.php",
-        "serve": "@php -S 127.0.0.1:8088 -t ../../../public ../../../dev-server.php",
+        "serve": "@php -d display_errors=0 -d upload_max_filesize=5M -d post_max_size=26M -S 127.0.0.1:8088 -t ../../../public ../../../dev-server.php",
         "test:integration": "@php ../../../tests/integration.php",
         "lint": "@php ../../../bin/lint.php",
         "analyse": "phpstan analyse --configuration=../../../phpstan.neon --no-progress --memory-limit=512M",
-        "migrate": "@php ../../../bin/console.php migrate"
+        "migrate": "@php ../../../bin/console.php migrate",
+        "test:community": "@php ../../../tests/community.php"
     }
 }

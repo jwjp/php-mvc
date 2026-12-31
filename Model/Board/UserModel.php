@@ -16,11 +16,14 @@ class UserModel extends Model
 {
     public const VERIFY_EMAIL = 'verify_email';
     public const RESET_PASSWORD = 'reset_password';
+    public const CHANGE_EMAIL = 'change_email';
+    public const ADMIN = 'admin';
+    public const ROLES = ['member', self::ADMIN];
 
     /** 없는 아이디로 로그인할 때도 같은 시간이 걸리도록 비교에 쓰는 해시입니다. */
     private const DUMMY_HASH = '$2y$10$eHmsQcwfhSZkI/gFB5Gnv.lgR0mYXuTsmljdSFVfF2gIPtSkNiolG';
 
-    private const COLUMNS = 'id, login_id, display_name, email, email_verified_at, session_version';
+    private const COLUMNS = 'id, login_id, display_name, email, email_verified_at, session_version, role';
 
     /**
      * 비밀번호 규칙을 검사합니다. bcrypt는 72바이트 이후를 무시하므로 더 긴 비밀번호는 받지 않습니다.
@@ -125,7 +128,7 @@ class UserModel extends Model
 
     public function find(int $id): ?array
     {
-        $statement = $this->pdo->prepare('SELECT ' . self::COLUMNS . ' FROM users WHERE id = :id');
+        $statement = $this->pdo->prepare('SELECT ' . self::COLUMNS . ' FROM users WHERE id = :id AND deleted_at IS NULL');
         $statement->bindValue(':id', $id, PDO::PARAM_INT);
         $statement->execute();
         $user = $statement->fetch();
@@ -164,19 +167,20 @@ class UserModel extends Model
      * 메일로 보낼 일회용 토큰을 만듭니다. 같은 용도의 이전 토큰은 무효로 합니다.
      * DB에는 SHA-256 해시만 저장하므로 DB가 유출돼도 링크를 만들 수 없습니다.
      */
-    public function issueToken(int $userId, string $purpose, int $minutes): string
+    public function issueToken(int $userId, string $purpose, int $minutes, ?string $payload = null): string
     {
         $token = bin2hex(random_bytes(32));
-        $this->queryBuilder()->transaction(function () use ($userId, $purpose, $minutes, $token): void {
+        $this->queryBuilder()->transaction(function () use ($userId, $purpose, $minutes, $token, $payload): void {
             $this->pdo->prepare('UPDATE auth_tokens SET used_at = NOW() WHERE user_id = :id AND purpose = :purpose AND used_at IS NULL')
                 ->execute([':id' => $userId, ':purpose' => $purpose]);
             $insert = $this->pdo->prepare(
-                'INSERT INTO auth_tokens (user_id, purpose, token_hash, expires_at)
-                 VALUES (:id, :purpose, :hash, NOW() + INTERVAL :minutes MINUTE)'
+                'INSERT INTO auth_tokens (user_id, purpose, token_hash, payload, expires_at)
+                 VALUES (:id, :purpose, :hash, :payload, NOW() + INTERVAL :minutes MINUTE)'
             );
             $insert->bindValue(':id', $userId, PDO::PARAM_INT);
             $insert->bindValue(':purpose', $purpose);
             $insert->bindValue(':hash', hash('sha256', $token));
+            $insert->bindValue(':payload', $payload);
             $insert->bindValue(':minutes', $minutes, PDO::PARAM_INT);
             $insert->execute();
         });
@@ -230,6 +234,74 @@ class UserModel extends Model
         );
         $statement->execute([':hash' => hash('sha256', $token), ':purpose' => $purpose]);
         return $statement->rowCount() === 1 ? $userId : null;
+    }
+
+    /**
+     * 이메일 변경 링크를 확인하고 주소를 바꿉니다. 새 주소로 온 링크를 열었으므로 인증까지 끝난 것으로 처리합니다.
+     * 이전 주소로 보낸 재설정 링크 등 남은 토큰은 모두 무효로 합니다.
+     *
+     * @return array{user: array, previous: array}|string|null 바꾸기 전후의 회원. 그사이 다른 회원이 쓰면 'taken', 잘못된 링크면 null
+     */
+    public function confirmEmailChange(mixed $token): array|string|null
+    {
+        $userId = $this->tokenUser(self::CHANGE_EMAIL, $token);
+        $previous = $userId === null ? null : $this->find($userId);
+        if ($previous === null) {
+            return null;
+        }
+        try {
+            $changed = $this->queryBuilder()->transaction(function () use ($token, $userId): bool {
+                if ($this->consumeToken(self::CHANGE_EMAIL, $token) === null) {
+                    return false;
+                }
+                $this->pdo->prepare(
+                    'UPDATE users SET email_verified_at = NOW(),
+                     email = (SELECT payload FROM auth_tokens WHERE token_hash = :hash) WHERE id = :id'
+                )->execute([':hash' => hash('sha256', $token), ':id' => $userId]);
+                $this->pdo->prepare('UPDATE auth_tokens SET used_at = NOW() WHERE user_id = :id AND used_at IS NULL')
+                    ->execute([':id' => $userId]);
+                return true;
+            });
+        } catch (PDOException $exception) {
+            if ($exception->getCode() === '23000') {
+                return 'taken';
+            }
+            throw $exception;
+        }
+        return $changed ? ['user' => $this->find($userId), 'previous' => $previous] : null;
+    }
+
+    /**
+     * 탈퇴 처리합니다. 글과 댓글은 남기고, 회원을 알아볼 수 있는 정보와 비밀번호를 지웁니다.
+     * 아이디에 쓸 수 없는 하이픈을 넣으므로 나중에 가입하는 회원과 겹치지 않습니다.
+     */
+    public function deactivate(int $id): void
+    {
+        $this->queryBuilder()->transaction(function () use ($id): void {
+            $this->pdo->prepare(
+                "UPDATE users SET login_id = CONCAT('deleted-', id), display_name = '탈퇴한 회원',
+                 email = CONCAT('deleted-', id, '@invalid'), email_verified_at = NULL, password_hash = '',
+                 role = 'member', session_version = session_version + 1, deleted_at = NOW()
+                 WHERE id = :id AND deleted_at IS NULL"
+            )->execute([':id' => $id]);
+            $this->pdo->prepare('DELETE FROM auth_tokens WHERE user_id = :id')->execute([':id' => $id]);
+        });
+    }
+
+    /** 역할을 바꿉니다. 회원이 없으면 false입니다. 콘솔의 user:role 명령이 사용합니다. */
+    public function setRole(string $loginId, string $role): bool
+    {
+        if (!in_array($role, self::ROLES, true)) {
+            throw new \InvalidArgumentException('역할은 ' . implode(', ', self::ROLES) . ' 중 하나여야 합니다.');
+        }
+        $find = $this->pdo->prepare('SELECT id FROM users WHERE login_id = :login_id AND deleted_at IS NULL');
+        $find->execute([':login_id' => strtolower(trim($loginId))]);
+        $id = $find->fetchColumn();
+        if ($id === false) {
+            return false;
+        }
+        $this->queryBuilder()->table('users')->update(['role' => $role])->where('id', '=', (int) $id)->exec();
+        return true;
     }
 
     private static function normalize(array $user): array

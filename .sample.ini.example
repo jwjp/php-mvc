@@ -2,6 +2,10 @@
 DEBUG = false
 TIMEZONE = Asia/Seoul
 MAX_BODY_BYTES = 1048576
+; multipart forms with files. PHP upload_max_filesize and post_max_size also apply.
+MAX_UPLOAD_BYTES = 27262976
+; Relative paths are resolved from the project root. Keep it outside public/.
+UPLOAD_DIR = storage/uploads
 ; HTTPS terminating proxy: set true when the public site uses HTTPS.
 SESSION_SECURE = false
 ; Absolute site URL used in e-mail links. Do not derive it from the Host header.
