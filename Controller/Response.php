@@ -32,9 +32,12 @@ final class Response
         ), $status, 'application/json; charset=UTF-8');
     }
 
-    public static function html(string $html, int $status = 200): self
+    /**
+     * @param array<string, string> $headers
+     */
+    public static function html(string $html, int $status = 200, array $headers = []): self
     {
-        return new self($html, $status, 'text/html; charset=UTF-8');
+        return new self($html, $status, 'text/html; charset=UTF-8', $headers);
     }
 
     /**

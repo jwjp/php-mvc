@@ -1,6 +1,6 @@
 # PHP MVC
 
-요청부터 DB 조회와 HTML·JSON 응답까지 직접 읽고 수정할 수 있는 작은 PHP MVC 프레임워크입니다. 명시적 라우팅, PDO 기반 Model, PHP View, QueryBuilder를 제공하며 별도의 프론트 빌드 없이 회원 가입, 이메일 인증, 로그인 시도 제한, 비밀번호 재설정, 검색, 첨부 파일, 회원 정지, 탈퇴까지 갖춘 **게시판 예제**와 foo/bar JSON API 샘플을 실행할 수 있습니다.
+요청부터 DB 조회와 HTML·JSON 응답까지 직접 읽고 수정할 수 있는 작은 PHP MVC 프레임워크입니다. 명시적 라우팅, PDO 기반 Model, PHP View, QueryBuilder를 제공하며 별도의 프론트 빌드 없이 회원 가입, 이메일 인증, 로그인 시도 제한, 비밀번호 재설정, 검색, 첨부 파일, 신고와 회원 정지, 탈퇴까지 갖춘 **게시판 예제**와 foo/bar JSON API 샘플을 실행할 수 있습니다.
 
 ## Docker로 바로 실행
 
@@ -87,9 +87,9 @@ tests/                       단위, 통합, HTTP 테스트 (support/에 공용 
 | `php bin/console.php migrate:status` | 마이그레이션 실행 여부 |
 | `php bin/console.php routes` | 등록된 라우트 목록 |
 | `php bin/console.php user:role <아이디> <member\|admin>` | 회원의 역할 변경 |
-| `php bin/console.php prune` | 만료된 메일 토큰, 오래된 시도 기록, 삭제한 지 30일 지난 글의 첨부 파일 삭제. 하루에 한 번 실행하면 충분합니다 |
+| `php bin/console.php prune` | 만료된 메일 토큰, 오래된 시도 기록, 처리한 지 30일 지난 신고, 삭제한 지 30일 지난 글과 댓글과 첨부 파일을 완전히 삭제. 되돌릴 수 없으며, 하루에 한 번 실행하면 충분합니다 |
 
-테이블을 바꿀 때는 `database/migrations/006_설명.sql`처럼 다음 번호로 파일을 추가하세요. 이미 실행한 파일은 고치지 않습니다. MySQL의 DDL은 롤백되지 않으므로 파일 하나에 `ALTER` 하나 또는 `CREATE TABLE IF NOT EXISTS`만 넣어야 중간에 실패해도 다시 실행할 수 있습니다.
+테이블을 바꿀 때는 `database/migrations/007_설명.sql`처럼 다음 번호로 파일을 추가하세요. 이미 실행한 파일은 고치지 않습니다. MySQL의 DDL은 롤백되지 않으므로 파일 하나에 `ALTER` 하나 또는 `CREATE TABLE IF NOT EXISTS`만 넣어야 중간에 실패해도 다시 실행할 수 있습니다.
 
 ## 라우트와 컨트롤러
 
@@ -293,6 +293,10 @@ return $this->queryBuilder()->transaction(function (\Model\QueryBuilder $qb) {
 | POST | `/account/delete` | 비밀번호 확인 후 탈퇴 | 로그인 |
 | GET | `/admin/members` | 회원 목록, `?q=`로 검색 | 관리자 |
 | PUT·DELETE | `/admin/members/{memberId}/suspension` | 회원 정지, 해제 | 관리자 |
+| GET·POST | `/posts/{postId}/report`, `?comment=` | 글이나 댓글 신고 | 로그인, 작성자 제외 |
+| GET | `/admin/reports` | 처리하지 않은 신고 | 관리자 |
+| PUT | `/admin/reports/{reportId}` | 신고 처리 완료 | 관리자 |
+| GET | `/privacy` | 개인정보 처리방침 | 누구나 |
 | GET·POST | `/password/forgot` | 재설정 링크 요청 | 누구나 |
 | GET·POST | `/password/reset?token=`, `/password/reset` | 새 비밀번호 저장 | 링크 소지자 |
 
@@ -325,6 +329,13 @@ PUT·DELETE는 HTML 폼의 `_method` hidden input으로 보냅니다.
 - 관리자는 다른 회원의 글과 댓글을 삭제할 수 있지만 수정할 수는 없습니다. 역할은 화면이 아니라 `user:role` 명령으로만 바꿉니다.
 - 관리자는 회원 관리 화면(`/admin/members`)에서 회원을 정지할 수 있습니다. 정지된 회원은 로그인해서 읽고, 자기 글을 지우고, 탈퇴할 수 있지만 쓰거나 고칠 수는 없습니다. 다른 이메일로 새로 가입하는 것까지 막지는 않습니다.
 
+- 회원은 다른 사람의 글과 댓글을 신고할 수 있습니다. 관리자의 화면 위쪽에 처리할 신고 수가 보입니다. 글이나 댓글을 삭제하면 목록에서 빠집니다.
+
+### 가입 봇 차단
+
+- 가입 폼에는 사람에게 보이지 않는 입력칸이 있습니다. 여기를 채운 요청은 받지 않습니다. 단순한 봇만 막습니다.
+- 봇이 많다면 [Cloudflare Turnstile](https://www.cloudflare.com/products/turnstile/) 키를 `TURNSTILE.SITE_KEY`와 `TURNSTILE.SECRET_KEY`에 넣으세요. 가입 화면에서만 외부 스크립트를 허용하도록 CSP를 바꾸며, 이때 가입에는 JavaScript가 필요합니다. Cloudflare가 응답하지 않으면 가입을 받지 않습니다.
+
 ### 이메일 인증과 비밀번호 재설정
 
 - 가입하면 인증 링크를 보냅니다. 링크는 24시간, 재설정 링크는 30분 동안 한 번만 쓸 수 있습니다. 새 링크를 보내면 이전 링크는 무효가 됩니다.
@@ -348,6 +359,7 @@ PUT·DELETE는 HTML 폼의 `_method` hidden input으로 보냅니다.
 | 같은 회원의 글쓰기 | 10분에 10개 |
 | 같은 회원의 댓글 | 10분에 20개 |
 | 같은 회원의 파일 첨부 | 1시간에 30개 |
+| 같은 회원의 신고 | 1시간에 10번 |
 
 로그인에 성공하거나 비밀번호를 재설정하면 그 아이디의 실패 기록을 지웁니다. IP는 `REMOTE_ADDR`을 씁니다. 리버스 프록시 뒤라면 웹서버가 실제 클라이언트 IP로 바꾸도록 설정하세요. 앱이 `X-Forwarded-For`를 직접 믿으면 누구나 IP를 바꿔 제한을 피할 수 있습니다.
 
@@ -387,6 +399,8 @@ PUT·DELETE는 HTML 폼의 `_method` hidden input으로 보냅니다.
 | `APP.MAX_UPLOAD_BYTES` | 27262976, 파일을 받는 multipart 본문의 최대 바이트. PHP의 `upload_max_filesize`, `post_max_size`도 함께 늘려야 합니다 |
 | `APP.UPLOAD_DIR` | `storage/uploads`. 상대 경로는 프로젝트 루트 기준이며 `public/` 밖에 두고, 웹서버 계정이 쓸 수 있어야 합니다 |
 | `APP.SESSION_SECURE` | false. 직접 HTTPS는 자동 적용; HTTPS 종료 프록시 뒤에서는 true |
+| `APP.OPERATOR`, `APP.CONTACT_EMAIL` | 개인정보 처리방침에 보일 운영자와 문의 이메일 |
+| `TURNSTILE.SITE_KEY`, `TURNSTILE.SECRET_KEY` | 가입 봇 차단. 비워 두면 쓰지 않습니다 |
 | `DATABASE.PORT` | 생략 시 3306 |
 | `APP.BASE_URL` | 메일 링크에 쓰는 사이트 절대 주소. 예: `https://board.example.com` |
 | `MAIL.TRANSPORT` | `log`(파일에 기록, 개발용), `smtp`(SMTP 서버), `mail`(PHP `mail()`, 서버의 sendmail 설정 필요) |
@@ -442,12 +456,16 @@ docker compose -f compose.prod.yaml up --detach --wait
 | 복원 | `stop app scheduler`, `exec backup sh /restore.sh <파일 이름>`, `up --detach --wait` |
 | 로그 | `logs app backup scheduler` |
 
-- `backup`은 DB와 첨부 파일을 하루에 한 번 `./backups`에 묶어 저장하고 14일 동안 보관합니다. 같은 서버에만 있으면 서버가 고장 날 때 함께 잃으므로 다른 곳에도 복사하세요. 업데이트 전에도 바로 백업하세요.
-- `scheduler`는 `prune`을 하루에 한 번 실행합니다.
+- `backup`은 DB와 첨부 파일을 하루에 한 번 `./backups`에 묶어 저장하고 14일 동안 보관합니다. 같은 서버에만 있으면 서버가 고장 날 때 함께 잃습니다. `.env`에 `COMPOSE_PROFILES=offsite`와 `BACKUP_S3_*`를 넣으면 한 시간마다 새 백업을 S3 호환 저장소로 복사합니다. 저장소에서는 지우지 않으므로 수명 주기 규칙으로 보관 기간을 정하세요. 업데이트 전에도 바로 백업하세요.
+- `scheduler`는 `prune`을 하루에 한 번 실행합니다. 삭제한 글과 댓글은 30일 뒤 완전히 사라집니다.
+- `monitor`는 1분마다 HTTPS 접속, 최근 백업, 디스크를 확인합니다. `ALERT_WEBHOOK_URL`에 Slack 웹훅 주소를 넣으면 문제가 생길 때와 풀릴 때 알립니다. 서버 전체가 멈추면 알릴 수 없으므로 외부 접속 감시 서비스도 함께 쓰세요.
+- 공개하기 전에 `/privacy`의 내용이 실제 운영과 맞는지 확인하고 `Variety/paint/board/privacy.php`를 고치세요. 법률 검토를 거친 문서가 아닙니다.
 - 세션, 첨부 파일, DB, 인증서는 볼륨에 있으므로 컨테이너를 다시 만들어도 남습니다. `down -v`는 이 볼륨을 모두 지웁니다.
 - DB 비밀번호는 DB를 처음 만들 때 정해집니다. 나중에 `.env`만 바꾸면 접속할 수 없습니다.
 
 새 버전을 게시하려면 `v1.2.3` 형식의 태그를 올립니다. GitHub Actions가 모든 테스트를 통과한 뒤 이미지를 게시합니다.
+
+PHP와 운영체제의 보안 업데이트를 반영하려고 매주 월요일에 최신 릴리스를 같은 버전으로 다시 만들고, 고칠 수 있는 심각한 취약점이 남았는지 검사합니다. 서버에서는 `pull`과 `up --detach --wait`를 다시 실행해야 새 이미지를 씁니다. GitHub는 60일 동안 활동이 없는 저장소의 예약 실행을 멈추므로, 멈췄다면 Actions 화면에서 다시 켜세요.
 
 ## 테스트
 
@@ -456,16 +474,16 @@ composer --working-dir=Variety/resources/libs test
 ~~~
 
 - `test:unit`: DB 없이 입력 검증, SQL 식별자, 쿼리 상태, View·lifecycle, CSRF를 검사합니다.
-- `test:integration`: MySQL로 마이그레이션, 연결 공유와 시간대, 동시 시도 제한을, 시험용 서버로 SMTP 전송을 검사합니다.
+- `test:integration`: MySQL로 마이그레이션, 연결 공유와 시간대, 동시 시도 제한을, 시험용 서버로 SMTP 전송과 Turnstile 확인을 검사합니다.
 - `test:smoke`: 실제 HTTP 서버와 MySQL로 CRUD, CSRF, 요청 제한, 정적 파일 차단, soft delete, QueryBuilder 실행과 rollback, 운영 모드 오류 응답을 검사합니다.
 - `test:board`: 실제 HTTP 서버와 MySQL로 게시판의 가입, 이메일 인증, 로그인 시도 제한, 비밀번호 재설정·변경, 세션 교체, 글·댓글 작성과 escape, 작성자 권한, 페이지네이션을 검사합니다. `MAIL.TRANSPORT = log` 설정에서 메일 로그의 링크를 읽어 확인합니다. 테스트가 만든 회원, 글, 시도 기록은 종료 시 삭제합니다.
-- `test:community`: 검색, 첨부 파일, 관리자와 회원 정지, 도배 방지, 이메일 변경, 탈퇴를 `test:board`와 같은 방식으로 검사합니다.
+- `test:community`: 검색, 첨부 파일, 관리자, 신고와 회원 정지, 도배 방지, `prune`, 이메일 변경, 탈퇴를 `test:board`와 같은 방식으로 검사합니다.
 
 `tests/browser/board.py`는 Docker로 실행한 앱을 Chrome으로 열어 가입, 메일의 확인 버튼, 글쓰기, 삭제 확인 창, CSP 오류를 검사합니다. Python으로 `pip install -r tests/browser/requirements.txt`를 실행한 뒤 사용하며, 앱 실행에는 필요하지 않습니다.
 
 각 PHP 테스트는 서로 독립적이므로 동시에 실행할 수 있습니다.
 
-테스트 DB 설정을 따로 준비하는 것을 권장합니다. `PHP_MVC_CONFIG`는 테스트와 자동 시작 서버 모두에 적용됩니다. 테스트가 만든 행은 종료 시 정리하고 QueryBuilder 상세 검사는 연결 전용 임시 테이블을 사용합니다. 테스트 계정에는 `CREATE TEMPORARY TABLES` 권한과, 임시 데이터베이스(`php_mvc_migrate_*`)를 만들고 지울 권한이 필요합니다.
+테스트 DB 설정을 따로 준비하세요. `test:community`는 `prune`을 실행하므로, 그 DB에서 삭제한 지 30일 지난 글도 완전히 지웁니다. `PHP_MVC_CONFIG`는 테스트와 자동 시작 서버 모두에 적용됩니다. 테스트가 만든 행은 종료 시 정리하고 QueryBuilder 상세 검사는 연결 전용 임시 테이블을 사용합니다. 테스트 계정에는 `CREATE TEMPORARY TABLES` 권한과, 임시 데이터베이스(`php_mvc_migrate_*`)를 만들고 지울 권한이 필요합니다.
 
 `lint`는 PHP 문법을, `analyse`는 PHPStan으로 타입을 검사합니다. GitHub Actions는 PHP 8.1·8.3·8.5와 MySQL 8.0·8.4·9에서 모든 검사를 실행하고, Docker 구성을 실제로 열어 브라우저로도 확인합니다.
 
@@ -483,7 +501,7 @@ composer --working-dir=Variety/resources/libs test
 - `/modules` 제공과 npm 의존성, 중복 autoloader를 제거했습니다. Composer 설치 후 자체 PHP·CSS·JS만으로 실행합니다.
 - `/`는 이제 게시판 목록입니다. foo/bar 샘플 화면은 `/sample/view`에서 엽니다. 기존 DB에는 `php bin/console.php migrate`를 실행해 게시판 테이블을 추가하세요.
 - `database/schema.sql`은 `database/migrations`로 바뀌었습니다. 기존 DB에서도 `migrate`를 그대로 실행하면 됩니다.
-- 게시판에 새 컬럼(`users.suspended_at` 등)과 `attachments` 테이블이 필요합니다. 코드를 받은 뒤 `php bin/console.php migrate`를 실행하세요.
+- 게시판에 새 컬럼(`users.suspended_at` 등)과 `attachments`, `reports` 테이블이 필요합니다. 코드를 받은 뒤 `php bin/console.php migrate`를 실행하세요.
 - DB 연결의 시간대를 `APP.TIMEZONE`에 맞춥니다. DB 서버의 시간대가 이와 달랐다면 이전에 저장한 시각은 그 차이만큼 다르게 보입니다.
 - `RateLimiter`의 `tooMany()`와 `hit()`은 `attempt()` 하나로 바뀌었습니다.
 - View 변수 이름 `e`는 escape 함수로 예약되어 있습니다.

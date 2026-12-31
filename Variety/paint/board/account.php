@@ -31,7 +31,7 @@ $error = static function (string $name) use ($errors, $e): string {
     <?php endif ?>
     <?php if ($currentUser['role'] === 'admin'): ?>
         <dt>역할</dt>
-        <dd>관리자 <a href="/admin/members">회원 관리</a></dd>
+        <dd>관리자 <a href="/admin/members">회원 관리</a> <a href="/admin/reports">신고</a></dd>
     <?php endif ?>
 </dl>
 

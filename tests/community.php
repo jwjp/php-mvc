@@ -152,6 +152,9 @@ try {
     exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . '/bin/console.php') . ' prune 2>&1', $output, $code);
     verify($code === 0 && !is_file($storage->path($names[$imageId])) && storedNames($pdo, $postId) === [], 'prune must delete files of old deleted posts: ' . implode("\n", $output));
     verify(is_file($storage->path(storedNames($pdo, $otherPost)[$otherFile])), 'prune must keep files of live posts.');
+    $left = $pdo->prepare('SELECT COUNT(*) FROM posts WHERE id = ?');
+    $left->execute([$postId]);
+    verify((int) $left->fetchColumn() === 0, 'prune must erase old deleted posts.');
     pass('attachments can be replaced, stop being served with the post and are pruned later');
 
     // 관리자
@@ -164,6 +167,38 @@ try {
     verify(page('GET', '/posts/' . $otherPost . '/edit')['status'] === 403, 'Admins must not edit posts of others.');
     verify($deleteOther()['status'] === 303, 'Admins must be able to delete posts of others.');
     pass('admins can delete but not edit posts of others');
+
+    // 신고
+    $adminLogin = [$requestCookie, $csrfToken];
+    $comment = createdId(page('POST', "/posts/{$first}/comments", ['body' => '문제 댓글']), '#comment-(\d+)$#');
+    verify(page('POST', "/posts/{$first}/report", ['comment' => $comment, 'reason' => 'x'])['status'] === 409, 'Members must not report themselves.');
+    verify(login($author, $password) === 303, 'The author must log in.');
+    verify(page('GET', '/admin/reports')['status'] === 403, 'Only admins may see reports.');
+    verify(page('GET', "/posts/{$first}/report")['status'] === 409, 'Authors must not report their own posts.');
+    verify(page('GET', "/posts/{$second}/report?comment={$comment}")['status'] === 404, 'The comment must belong to the post.');
+    verify(str_contains(page('GET', "/posts/{$first}/report?comment={$comment}")['raw'], '문제 댓글'), 'The form must show what is reported.');
+    verify(page('POST', "/posts/{$first}/report", ['comment' => $comment, 'reason' => ' '])['status'] === 422, 'A reason must be required.');
+    foreach (['신고했습니다', '이미 신고'] as $message) {
+        verify(page('POST', "/posts/{$first}/report", ['comment' => $comment, 'reason' => "<b>광고 {$suffix}</b>"])['status'] === 303, 'Reports must be accepted.');
+        verify(str_contains(page('GET', "/posts/{$first}")['raw'], $message), 'Reports must be counted once.');
+    }
+    $reportId = static function () use ($pdo, $comment): int {
+        $statement = $pdo->prepare('SELECT id FROM reports WHERE comment_id = ?');
+        $statement->execute([$comment]);
+        return (int) $statement->fetchColumn();
+    };
+    $id = $reportId();
+    [$requestCookie, $csrfToken] = $adminLogin;
+    $listed = static fn (): bool => str_contains(page('GET', '/admin/reports')['raw'], "/admin/reports/{$id}\"");
+    verify($listed() && str_contains(page('GET', '/admin/reports')['raw'], "&lt;b&gt;광고 {$suffix}&lt;/b&gt;"), 'Admins must see the escaped report.');
+    verify(str_contains(page('GET', '/')['raw'], 'href="/admin/reports">신고 '), 'Admins must be told about open reports.');
+    verify(page('POST', "/admin/reports/{$id}", ['_method' => 'PUT'])['status'] === 303 && !$listed(), 'Resolved reports must leave the list.');
+    $pdo->prepare('UPDATE reports SET resolved_at = NULL WHERE id = ?')->execute([$id]);
+    verify($listed() && page('POST', "/comments/{$comment}", ['_method' => 'DELETE'])['status'] === 303 && !$listed(), 'Reports of deleted comments must leave the list.');
+    $pdo->prepare('UPDATE comments SET deleted_at = NOW() - INTERVAL 31 DAY WHERE id = ?')->execute([$comment]);
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . '/bin/console.php') . ' prune 2>&1', $output, $code);
+    verify($code === 0 && $reportId() === 0, 'prune must erase old deleted comments and their reports.');
+    pass('members can report posts and comments, and admins can resolve the reports');
 
     // 정지
     $adminSession = [$requestCookie, $csrfToken];

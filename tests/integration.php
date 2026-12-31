@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 // 웹서버 없이 MySQL과 로컬 프로세스만으로 마이그레이션, DB 연결, 시도 제한, SMTP 전송을 확인합니다.
 
+use Controller\Board\HumanCheck;
 use Controller\Board\Mailer;
 use Model\Board\RateLimiter;
 use Model\Database;
@@ -97,6 +98,25 @@ try {
         verify(str_contains($exception->getMessage(), '550 rejected'), 'The SMTP error must include the server reply: ' . $exception->getMessage());
     }
     pass('SMTP delivers encoded mail and reports rejected recipients');
+
+    // Turnstile 확인. 시험용 서버는 response가 ok일 때만 성공을 돌려줍니다.
+    $port = findFreePort();
+    $server = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, __DIR__ . '/support/fake-turnstile.php'], [1 => ['file', PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null', 'w'], 2 => ['file', PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null', 'w']], $pipes);
+    try {
+        for ($i = 0; $i < 50 && !($socket = @fsockopen('127.0.0.1', $port)); $i++) {
+            usleep(100_000);
+        }
+        $keys = ['TURNSTILE' => ['SITE_KEY' => 'site', 'SECRET_KEY' => 'secret']];
+        $check = new HumanCheck($keys, "http://127.0.0.1:{$port}/");
+        verify($check->error('', 'ok', '192.0.2.1') === null, 'A confirmed visitor must pass.');
+        verify($check->error('', 'bad', '192.0.2.1') !== null && $check->error('', '', '192.0.2.1') !== null && $check->error('x', 'ok', '192.0.2.1') !== null, 'Failed checks must be rejected.');
+        verify($check->error('', 'broken', '192.0.2.1') !== null && (new HumanCheck($keys, 'http://127.0.0.1:1/'))->error('', 'ok', '192.0.2.1') !== null, 'Signups must stop while the service is unavailable.');
+        verify((new HumanCheck([]))->error('', '', '192.0.2.1') === null && (new HumanCheck([]))->headers() === [], 'Turnstile must be optional.');
+    } finally {
+        proc_terminate($server);
+        proc_close($server);
+    }
+    pass('signups are checked by Turnstile only when it is configured');
 
     echo "\n{$passed} integration checks passed.\n";
 } catch (Throwable $exception) {

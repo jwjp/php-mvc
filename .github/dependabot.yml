@@ -7,6 +7,14 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+  # PHP와 MySQL의 버전은 직접 올립니다. 패치는 매주 이미지를 다시 만들 때 반영됩니다.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: monthly
+    ignore:
+      - dependency-name: mysql
+      - dependency-name: ghcr.io/jwjp/php-mvc
   - package-ecosystem: pip
     directory: /tests/browser
     schedule:

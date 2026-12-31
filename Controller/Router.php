@@ -11,6 +11,8 @@ use Controller\Board\ErrorController;
 use Controller\Board\MemberController;
 use Controller\Board\PasswordController;
 use Controller\Board\PostController;
+use Controller\Board\PrivacyController;
+use Controller\Board\ReportController;
 use Controller\Sample\SampleController;
 use Controller\Sample\SampleViewController;
 
@@ -21,6 +23,7 @@ class Router extends RouterImpl
         // 게시판
         $this->execute('/posts', PostController::class, 'store');
         $this->execute('/posts/{postId}/comments', CommentController::class, 'store');
+        $this->execute('/posts/{postId}/report', ReportController::class, 'store');
         $this->execute('/signup', AuthController::class, 'signup');
         $this->execute('/login', AuthController::class, 'login');
         $this->execute('/logout', AuthController::class, 'logout');
@@ -48,12 +51,15 @@ class Router extends RouterImpl
         $this->execute('/posts/new', PostController::class, 'create');
         $this->execute('/posts/{postId}', PostController::class, 'show');
         $this->execute('/posts/{postId}/edit', PostController::class, 'edit');
+        $this->execute('/posts/{postId}/report', ReportController::class, 'create');
         $this->execute('/signup', AuthController::class, 'signupForm');
         $this->execute('/login', AuthController::class, 'loginForm');
         $this->execute('/account', AccountController::class, 'show');
         $this->execute('/verify-email', AccountController::class, 'verifyEmailForm');
         $this->execute('/account/email/confirm', AccountController::class, 'confirmEmailChangeForm');
         $this->execute('/admin/members', MemberController::class, 'index');
+        $this->execute('/admin/reports', ReportController::class, 'index');
+        $this->execute('/privacy', PrivacyController::class, 'show');
         $this->execute('/attachments/{attachmentId}', AttachmentController::class, 'show');
         $this->execute('/password/forgot', PasswordController::class, 'forgotForm');
         $this->execute('/password/reset', PasswordController::class, 'resetForm');
@@ -74,6 +80,7 @@ class Router extends RouterImpl
     {
         $this->execute('/posts/{postId}', PostController::class, 'update');
         $this->execute('/admin/members/{memberId}/suspension', MemberController::class, 'suspend');
+        $this->execute('/admin/reports/{reportId}', ReportController::class, 'resolve');
 
         $this->execute('/foo/{fooId}', SampleController::class, 'updateFooById');
         $this->execute('/bar/{barId}', SampleController::class, 'updateBarById');

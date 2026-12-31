@@ -199,6 +199,31 @@ class PostModel extends Model
     }
 
     /**
+     * 삭제한 지 오래된 글과 댓글을 DB에서 완전히 지웁니다. 첨부 파일이 남은 글은 pruneAttachments() 뒤에 지웁니다.
+     *
+     * @return int 지운 글과 댓글 수
+     */
+    public function pruneDeleted(int $days): int
+    {
+        $queries = [
+            'DELETE r FROM reports r JOIN comments c ON c.id = r.comment_id WHERE c.deleted_at < NOW() - INTERVAL :days DAY',
+            'DELETE FROM comments WHERE deleted_at < NOW() - INTERVAL :days DAY',
+            // 신고는 외래 키의 ON DELETE CASCADE로 함께 지워집니다.
+            'DELETE FROM posts WHERE deleted_at < NOW() - INTERVAL :days DAY
+             AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.post_id = posts.id)
+             AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = posts.id)',
+        ];
+        $deleted = [];
+        foreach ($queries as $query) {
+            $statement = $this->pdo->prepare($query);
+            $statement->bindValue(':days', $days, PDO::PARAM_INT);
+            $statement->execute();
+            $deleted[] = $statement->rowCount();
+        }
+        return $deleted[1] + $deleted[2];
+    }
+
+    /**
      * 글과 그 글의 댓글을 한 트랜잭션에서 삭제합니다.
      */
     public function delete(int $id): void
@@ -232,7 +257,7 @@ class PostModel extends Model
     public function findComment(int $id): ?array
     {
         $rows = $this->queryBuilder()->table('comments')
-            ->select('id', 'post_id', 'user_id')
+            ->select('id', 'post_id', 'user_id', 'body')
             ->where('id', '=', $id)
             ->where('deleted_at', '=', null)
             ->exec();

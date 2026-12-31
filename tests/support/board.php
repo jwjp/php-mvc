@@ -104,7 +104,7 @@ function cleanUpBoard(PDO $pdo, string $startedAt, array $loginIds): void
         $hashes[] = hash('sha256', "login-id\0" . $loginId);
     }
     foreach ($createdUserIds as $id) {
-        foreach (['post-user', 'file-user', 'comment-user'] as $bucket) {
+        foreach (['post-user', 'file-user', 'comment-user', 'report-user'] as $bucket) {
             $hashes[] = hash('sha256', $bucket . "\0" . $id);
         }
     }

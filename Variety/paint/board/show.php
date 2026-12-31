@@ -3,6 +3,7 @@ use Controller\Board\Auth;
 use Model\Board\AttachmentStorage;
 
 $isOwner = $currentUser !== null && (int) $post['user_id'] === $currentUser['id'];
+$canReport = $currentUser !== null && $currentUser['email_verified_at'] !== null && $currentUser['suspended_at'] === null;
 $images = array_filter($attachments, static fn (array $file): bool => AttachmentStorage::isImage($file['mime']));
 ?>
 <article class="post">
@@ -32,6 +33,9 @@ $images = array_filter($attachments, static fn (array $file): bool => Attachment
         <?php if ($isOwner): ?>
             <a href="/posts/<?= $e($post['id']) ?>/edit">수정</a>
         <?php endif ?>
+        <?php if ($canReport && !$isOwner): ?>
+            <a href="/posts/<?= $e($post['id']) ?>/report">신고</a>
+        <?php endif ?>
         <?php if (Auth::isAdmin() && !$isOwner): ?>
             <a href="/admin/members?q=<?= $e(rawurlencode($post['author_login_id'])) ?>">작성자 관리</a>
         <?php endif ?>
@@ -55,6 +59,9 @@ $images = array_filter($attachments, static fn (array $file): bool => Attachment
                         <?= $e($comment['author']) ?> · <time datetime="<?= $e($comment['created_at']) ?>"><?= $e(substr($comment['created_at'], 0, 16)) ?></time>
                     </p>
                     <p class="comment-body"><?= nl2br($e($comment['body']), false) ?></p>
+                    <?php if ($canReport && (int) $comment['user_id'] !== $currentUser['id']): ?>
+                        <a href="/posts/<?= $e($post['id']) ?>/report?comment=<?= $e($comment['id']) ?>">신고</a>
+                    <?php endif ?>
                     <?php if (Auth::isAdmin() && (int) $comment['user_id'] !== $currentUser['id']): ?>
                         <a href="/admin/members?q=<?= $e(rawurlencode($comment['author_login_id'])) ?>">작성자 관리</a>
                     <?php endif ?>
