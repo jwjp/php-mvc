@@ -32,7 +32,7 @@ function verifiedUser(string $loginId, string $password): int
 {
     freshSession();
     $id = signup($loginId, $password);
-    verify(page('GET', (string) lastMailLink($loginId . '@example.test', '/verify-email'))['status'] === 303, 'Verification must succeed.');
+    verify(confirmLink((string) lastMailLink($loginId . '@example.test', '/verify-email'))['status'] === 303, 'Verification must succeed.');
     return $id;
 }
 
@@ -87,6 +87,9 @@ try {
 
     // 첨부 파일
     $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+    // 촬영 정보가 든 이미지. 저장할 때 지워져 $png와 같아져야 합니다.
+    $text = 'tEXt' . "Comment\0GPS 37.5";
+    $pngWithText = substr($png, 0, 33) . pack('N', strlen($text) - 4) . $text . pack('N', crc32($text)) . substr($png, 33);
     $html = '<script>alert(1)</script>';
     foreach ([
         'virus.php' => ['<?php echo 1;', '첨부할 수 없는 형식'],
@@ -94,6 +97,7 @@ try {
         'image.svg' => ['<svg xmlns="http://www.w3.org/2000/svg"/>', '첨부할 수 없는 형식'],
         'fake.png' => [$html, '내용이 확장자와 다릅니다'],
         'empty.txt' => ['', '빈 파일'],
+        'broken.png' => [substr($png, 0, 40), '손상된 이미지'],
         'big.txt' => [str_repeat('x', 1024 * 1024 + 1), '너무 큽니다'],
     ] as $name => [$content, $message]) {
         $response = multipart('/posts', ['title' => "거부 {$suffix}", 'body' => '남아야 하는 본문', 'files[0]' => upload($content, $name)]);
@@ -107,7 +111,7 @@ try {
     verify($search("거부 {$suffix}") === [], 'Rejected uploads must not create posts.');
 
     $postId = createdId(multipart('/posts', [
-        'title' => "첨부 {$suffix}", 'body' => 'x', 'files[0]' => upload($png, '그림.png'), 'files[1]' => upload($html, '../../문서 1.txt'),
+        'title' => "첨부 {$suffix}", 'body' => 'x', 'files[0]' => upload($pngWithText, '그림.png'), 'files[1]' => upload($html, '../../문서 1.txt'),
     ]), '#^/posts/(\d+)$#');
     $names = storedNames($pdo, $postId);
     [$imageId, $textId] = array_keys($names);
@@ -118,7 +122,7 @@ try {
     verify(str_contains($response['raw'], '<img src="/attachments/' . $imageId . '" alt="그림.png"') && !str_contains($response['raw'], '<img src="/attachments/' . $textId), 'Only images must be shown inline.');
     freshSession();
     $response = page('GET', '/attachments/' . $imageId);
-    verify($response['raw'] === $png && $response['contentType'] === 'image/png' && str_starts_with($response['headers']['content-disposition'], 'inline;'), 'Images must be served unchanged.');
+    verify($response['raw'] === $png && $response['contentType'] === 'image/png' && str_starts_with($response['headers']['content-disposition'], 'inline;'), 'Images must be served without metadata.');
     $response = page('GET', '/attachments/' . $textId);
     verify($response['raw'] === $html && $response['contentType'] === 'application/octet-stream', 'Other files must not be opened as HTML.');
     verify(str_starts_with($response['headers']['content-disposition'], 'attachment;') && str_ends_with($response['headers']['content-disposition'], "filename*=UTF-8''" . rawurlencode('문서 1.txt')), 'Downloads must use the cleaned original name.');
@@ -161,6 +165,50 @@ try {
     verify($deleteOther()['status'] === 303, 'Admins must be able to delete posts of others.');
     pass('admins can delete but not edit posts of others');
 
+    // 정지
+    $adminSession = [$requestCookie, $csrfToken];
+    $response = page('GET', '/admin/members?q=' . $author);
+    verify($response['status'] === 200 && str_contains($response['raw'], "/admin/members/{$authorId}/suspension"), 'Admins must find members.');
+    $setSuspended = static fn (int $id, string $method): int => page('POST', "/admin/members/{$id}/suspension", ['_method' => $method])['status'];
+    verify($setSuspended($authorId, 'PUT') === 303 && str_contains(page('GET', '/admin/members')['raw'], '정지됨'), 'Admins must suspend members.');
+    verify($setSuspended(end($createdUserIds), 'PUT') === 409 && $setSuspended(999999999, 'PUT') === 404, 'Admins and missing members must not be suspended.');
+    verify(login($author, $password) === 303, 'Suspended members must still log in.');
+    verify(page('GET', '/admin/members')['status'] === 403 && $setSuspended($authorId, 'DELETE') === 403, 'Members must not manage members.');
+    foreach (['/posts' => [], "/posts/{$first}" => ['_method' => 'PUT'], "/posts/{$first}/comments" => []] as $path => $extra) {
+        $response = page('POST', $path, ['title' => 'x', 'body' => 'x'] + $extra);
+        verify($response['status'] === 403 && str_contains($response['raw'], '정지한 계정'), "Suspended members must not write to {$path}.");
+    }
+    $authorSession = [$requestCookie, $csrfToken];
+    [$requestCookie, $csrfToken] = $adminSession;
+    verify($setSuspended($authorId, 'DELETE') === 303, 'Admins must lift suspensions.');
+    [$requestCookie, $csrfToken] = $authorSession;
+    verify(page('GET', '/posts/new')['status'] === 200, 'Members must write again after the suspension.');
+    pass('admins can suspend members, who can then only read and delete');
+
+    // 도배 방지. 앞에서 쓴 횟수를 지우고 셉니다.
+    $limiter = new Model\Board\RateLimiter($config);
+    foreach (['post-user', 'file-user', 'comment-user'] as $bucket) {
+        $limiter->clear($bucket, (string) $authorId);
+    }
+    for ($i = 0; $i < 20; $i++) {
+        verify(page('POST', "/posts/{$first}/comments", ['body' => "{$i}"])['status'] === 303, 'Comments within the limit must be accepted.');
+    }
+    $response = page('POST', "/posts/{$first}/comments", ['body' => '막힌 댓글']);
+    verify($response['status'] === 429 && str_contains($response['raw'], '>막힌 댓글</textarea>'), 'Too many comments must be blocked without losing the text.');
+    for ($i = 0; $i < 28; $i++) {
+        $limiter->attempt('file-user', (string) $authorId, 30, 60);
+    }
+    $three = ['files[0]' => upload('1', '1.txt'), 'files[1]' => upload('2', '2.txt'), 'files[2]' => upload('3', '3.txt')];
+    $response = multipart("/posts/{$first}", ['_method' => 'PUT', 'title' => 'x', 'body' => 'x'] + $three);
+    verify($response['status'] === 429 && storedNames($pdo, $first) === [], 'Too many files must be blocked.');
+    for ($i = 0; $i < 10; $i++) {
+        verify(page('POST', '/posts', ['title' => "도배 {$suffix}", 'body' => 'x'])['status'] === 303, 'Posts within the limit must be accepted.');
+    }
+    $response = page('POST', '/posts', ['title' => "도배 {$suffix}", 'body' => '막힌 본문']);
+    verify($response['status'] === 429 && str_contains($response['raw'], '>막힌 본문</textarea>'), 'Too many posts must be blocked without losing the text.');
+    verify(page('POST', "/posts/{$first}", ['_method' => 'PUT', 'title' => "사과 {$suffix}", 'body' => 'x'])['status'] === 303, 'Text edits must stay possible.');
+    pass('posts, comments and files are limited per member');
+
     // 이메일 변경
     verify(login($author, $password) === 303, 'The author must log in.');
     $oldEmail = $author . '@example.test';
@@ -173,7 +221,8 @@ try {
     verify(str_contains(page('GET', '/account')['raw'], $oldEmail), 'The e-mail must not change before confirmation.');
     $oldMails = mailCount($oldEmail);
     $link = (string) lastMailLink($newEmail, '/account/email/confirm');
-    verify(page('GET', $link)['status'] === 303 && page('GET', $link)['status'] === 400, 'The confirmation link must work once.');
+    verify(page('GET', $link)['status'] === 200 && str_contains(page('GET', '/account')['raw'], $oldEmail), 'Opening the link must not change the e-mail.');
+    verify(confirmLink($link)['status'] === 303 && confirmLink($link)['status'] === 400, 'The confirmation link must work once.');
     verify(str_contains(page('GET', '/account')['raw'], $newEmail), 'The e-mail must change after confirmation.');
     verify(mailCount($oldEmail) === $oldMails + 1, 'The previous address must be notified.');
     pass('e-mail changes need the password and a link sent to the new address');

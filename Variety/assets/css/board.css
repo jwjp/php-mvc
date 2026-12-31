@@ -123,4 +123,6 @@ label { display: block; margin: 16px 0 6px; font-weight: 600; }
 .file-remove legend { padding: 0 4px; font-weight: 600; }
 .file-remove label { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-weight: 400; overflow-wrap: anywhere; }
 .file-remove input { width: auto; min-height: auto; }
+.form-actions.start { justify-content: flex-start; }
+.row-action { margin-left: auto; }
 .danger-button { border-color: var(--danger); background: var(--danger); color: var(--bg); }

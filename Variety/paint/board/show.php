@@ -32,6 +32,9 @@ $images = array_filter($attachments, static fn (array $file): bool => Attachment
         <?php if ($isOwner): ?>
             <a href="/posts/<?= $e($post['id']) ?>/edit">수정</a>
         <?php endif ?>
+        <?php if (Auth::isAdmin() && !$isOwner): ?>
+            <a href="/admin/members?q=<?= $e(rawurlencode($post['author_login_id'])) ?>">작성자 관리</a>
+        <?php endif ?>
         <?php if (Auth::canDelete($post)): ?>
             <form method="post" action="/posts/<?= $e($post['id']) ?>" data-confirm="이 글과 댓글을 모두 삭제할까요?">
                 <input type="hidden" name="_csrf" value="<?= $e($csrfToken) ?>">
@@ -52,6 +55,9 @@ $images = array_filter($attachments, static fn (array $file): bool => Attachment
                         <?= $e($comment['author']) ?> · <time datetime="<?= $e($comment['created_at']) ?>"><?= $e(substr($comment['created_at'], 0, 16)) ?></time>
                     </p>
                     <p class="comment-body"><?= nl2br($e($comment['body']), false) ?></p>
+                    <?php if (Auth::isAdmin() && (int) $comment['user_id'] !== $currentUser['id']): ?>
+                        <a href="/admin/members?q=<?= $e(rawurlencode($comment['author_login_id'])) ?>">작성자 관리</a>
+                    <?php endif ?>
                     <?php if (Auth::canDelete($comment)): ?>
                         <form method="post" action="/comments/<?= $e($comment['id']) ?>" data-confirm="댓글을 삭제할까요?">
                             <input type="hidden" name="_csrf" value="<?= $e($csrfToken) ?>">
@@ -66,6 +72,8 @@ $images = array_filter($attachments, static fn (array $file): bool => Attachment
 
     <?php if ($currentUser !== null && $currentUser['email_verified_at'] === null): ?>
         <p class="empty">이메일 인증을 마치면 댓글을 쓸 수 있습니다.</p>
+    <?php elseif ($currentUser !== null && $currentUser['suspended_at'] !== null): ?>
+        <p class="empty">정지된 계정은 댓글을 쓸 수 없습니다.</p>
     <?php elseif ($currentUser !== null): ?>
         <form class="comment-form" method="post" action="/posts/<?= $e($post['id']) ?>/comments" novalidate>
             <input type="hidden" name="_csrf" value="<?= $e($csrfToken) ?>">

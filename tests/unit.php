@@ -9,6 +9,7 @@ use Controller\HttpException;
 use Controller\Response;
 use Controller\Router;
 use Controller\RouterImpl;
+use Model\Board\ImageMetadata;
 use Model\Board\PostModel;
 use Model\Board\Text;
 use Model\Board\UserModel;
@@ -259,6 +260,50 @@ try {
 
     test('migration files are split into statements without comments', function (): void {
         check(Migrator::statements("-- a; b\r\nCREATE TABLE x (\r\n  -- note;\r\n  id INT\r\n);\r\n\r\nSELECT ';' ;\n") === ["CREATE TABLE x (\n\n  id INT\n)", "SELECT ';'"], 'SQL was split incorrectly');
+    });
+
+    test('image metadata is removed while the picture, color profile and rotation stay', function (): void {
+        // 위치 항목(0x8825)과 회전 방향 6이 든 EXIF
+        $gps = static fn (string $short, string $long, string $order): string => $order . pack($short, 42) . pack($long, 8) . pack($short, 2)
+            . pack($short, 0x0112) . pack($short, 3) . pack($long, 1) . pack($short, 6) . "\0\0"
+            . pack($short, 0x8825) . pack($short, 4) . pack($long, 1) . pack($long, 38) . pack($long, 0) . 'SECRET-GPS';
+        $clean = "II*\0" . pack('VvvvVvvV', 8, 1, 0x0112, 3, 1, 6, 0, 0);
+
+        $segment = static fn (int $marker, string $payload): string => "\xFF" . chr($marker) . pack('n', strlen($payload) + 2) . $payload;
+        $jfif = $segment(0xE0, "JFIF\0\1\1\0\0\1\0\1\0\0");
+        $icc = $segment(0xE2, "ICC_PROFILE\0\1\1profile");
+        // 압축 데이터 안의 FF00과 RST는 끝이 아니며, 프로그레시브 JPEG에는 SOS가 여러 번 나옵니다.
+        $scan = $segment(0xDB, 'table') . $segment(0xDA, 'scan') . "a\xFF\0b\xFF\xD0c" . $segment(0xC4, 'huffman') . $segment(0xDA, 'scan') . "d\xFF\0";
+        foreach ([$gps('v', 'V', 'II'), $gps('n', 'N', 'MM')] as $exif) {
+            $photo = "\xFF\xD8" . $jfif . $segment(0xE1, "Exif\0\0" . $exif) . $segment(0xE1, "http://ns.adobe.com/xap/1.0/\0SECRET")
+                . $icc . $segment(0xE2, "MPF\0SECRET") . $segment(0xED, 'SECRET') . $segment(0xFE, 'SECRET') . $scan . "\xFF\xD9SECRET video";
+            check(ImageMetadata::strip($photo, 'image/jpeg') === "\xFF\xD8" . $segment(0xE1, "Exif\0\0" . $clean) . $jfif . $icc . $scan . "\xFF\xD9", 'JPEG metadata was not cleaned');
+        }
+        check(ImageMetadata::strip("\xFF\xD8" . $scan, 'image/jpeg') === "\xFF\xD8" . $scan . "\xFF\xD9", 'A JPEG without an end marker must stay usable');
+
+        $chunk = static fn (string $type, string $payload): string => pack('N', strlen($payload)) . $type . $payload . pack('N', crc32($type . $payload));
+        $sign = "\x89PNG\r\n\x1A\n";
+        $png = $sign . $chunk('IHDR', 'header') . $chunk('iCCP', 'profile') . $chunk('eXIf', $gps('n', 'N', 'MM')) . $chunk('tEXt', 'SECRET') . $chunk('IDAT', 'data') . $chunk('IEND', '') . 'SECRET';
+        check(ImageMetadata::strip($png, 'image/png') === $sign . $chunk('IHDR', 'header') . $chunk('iCCP', 'profile') . $chunk('eXIf', $clean) . $chunk('IDAT', 'data') . $chunk('IEND', ''), 'PNG metadata was not cleaned');
+
+        $riff = static function (array $chunks): string {
+            $body = 'WEBP';
+            foreach ($chunks as $type => $payload) {
+                $body .= $type . pack('V', strlen($payload)) . $payload . (strlen($payload) % 2 ? "\0" : '');
+            }
+            return 'RIFF' . pack('V', strlen($body)) . $body;
+        };
+        $webp = $riff(['VP8X' => "\x2C123456789", 'ICCP' => 'odd', 'VP8 ' => 'data', 'EXIF' => $gps('v', 'V', 'II'), 'XMP ' => 'SECRET']) . 'SECRET';
+        check(ImageMetadata::strip($webp, 'image/webp') === $riff(['VP8X' => "\x28123456789", 'ICCP' => 'odd', 'VP8 ' => 'data', 'EXIF' => $clean]), 'WebP metadata was not cleaned');
+
+        $head = "GIF89a\1\0\1\0\x80\0\0" . '123456';
+        $loop = "!\xFF\x0BNETSCAPE2.0\3\1\0\0\0";
+        $frame = "!\xF9\4\0\0\0\0\0,\0\0\0\0\1\0\1\0\0\2\2D\1\0";
+        check(ImageMetadata::strip($head . $loop . "!\xFE\6SECRET\0!\xFF\x0BXMP DataXMP\6SECRET\0" . $frame . ';SECRET', 'image/gif') === $head . $loop . $frame . ';', 'GIF metadata was not cleaned');
+
+        foreach (['image/jpeg' => "\xFF\xD8\xFF\xE1\xFF", 'image/png' => $sign . "\0\0\1\0IHDR", 'image/webp' => 'RIFF', 'image/gif' => 'GIF89a'] as $mime => $broken) {
+            check(ImageMetadata::strip($broken, $mime) === null, "Broken {$mime} must be rejected");
+        }
     });
 
     test('SMTP never sends credentials without encryption', function (): void {

@@ -66,11 +66,16 @@ final class AttachmentStorage
             if ($image !== null && ($file->detectedType() !== $image || @getimagesize($file->path) === false)) {
                 return "{$name}의 내용이 확장자와 다릅니다.";
             }
+            if ($image !== null && ImageMetadata::strip($file->contents(), $image) === null) {
+                return "{$name}은(는) 손상된 이미지입니다. 다른 이름으로 다시 저장한 뒤 첨부하세요.";
+            }
         }
         return null;
     }
 
     /**
+     * 이미지는 촬영 위치 같은 메타데이터를 지우고 저장합니다. 다른 형식은 받은 그대로 둡니다.
+     *
      * @return array{stored_name: string, original_name: string, mime: string, size: int}
      */
     public function store(UploadedFile $file): array
@@ -81,12 +86,23 @@ final class AttachmentStorage
         if (!is_dir(dirname($path)) && !@mkdir(dirname($path), 0750, true) && !is_dir(dirname($path))) {
             throw new \RuntimeException('Unable to create APP.UPLOAD_DIR.');
         }
-        $file->moveTo($path);
+        $image = self::IMAGES[$file->extension()] ?? null;
+        $size = $file->size;
+        if ($image === null) {
+            $file->moveTo($path);
+        } else {
+            $contents = ImageMetadata::strip($file->contents(), $image) ?? throw new \RuntimeException('Malformed image.');
+            $size = strlen($contents);
+            if (file_put_contents($path, $contents) !== $size) {
+                @unlink($path);
+                throw new \RuntimeException('Unable to store the uploaded file.');
+            }
+        }
         return [
             'stored_name' => $name,
             'original_name' => $file->clientName,
-            'mime' => self::IMAGES[$file->extension()] ?? 'application/octet-stream',
-            'size' => $file->size,
+            'mime' => $image ?? 'application/octet-stream',
+            'size' => $size,
         ];
     }
 

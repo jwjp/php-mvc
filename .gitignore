@@ -13,3 +13,4 @@ Thumbs.db
 !/Variety/resources/libs/composer.lock
 
 /storage/
+/backups/

@@ -80,7 +80,7 @@ abstract class BoardController extends Controller
         $mailer->send($user['email'], '[PHP MVC 게시판] 이메일 인증', implode("\n", [
             $user['display_name'] . '님, 가입해 주셔서 감사합니다.',
             '',
-            '아래 링크를 열면 이메일 인증이 끝납니다. 링크는 24시간 동안 한 번 쓸 수 있습니다.',
+            '아래 링크를 열고 버튼을 누르면 이메일 인증이 끝납니다. 링크는 24시간 동안 한 번 쓸 수 있습니다.',
             $mailer->url('/verify-email?token=' . $token),
             '',
             '가입한 적이 없다면 이 메일을 무시하세요.',

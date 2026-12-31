@@ -60,11 +60,12 @@ final class Auth
         if ($user['email_verified_at'] === null) {
             throw new HttpException('이메일 인증을 마친 뒤 글과 댓글을 쓸 수 있습니다. 내 정보에서 인증 메일을 다시 받을 수 있습니다.', 403);
         }
+        self::rejectSuspended($user);
         return $user;
     }
 
     /**
-     * 글쓴이 본인인지 확인합니다. 다른 회원의 글은 403입니다.
+     * 글을 고칠 수 있는 글쓴이 본인인지 확인합니다. 다른 회원의 글은 403입니다.
      *
      * @throws HttpException
      */
@@ -74,14 +75,37 @@ final class Auth
         if ((int) $record['user_id'] !== $user['id']) {
             throw new HttpException('작성자만 수정하거나 삭제할 수 있습니다.', 403);
         }
+        self::rejectSuspended($user);
         return $user;
+    }
+
+    /** 정지된 회원도 읽고, 자기 글을 지우고, 탈퇴할 수는 있습니다. */
+    private static function rejectSuspended(array $user): void
+    {
+        if ($user['suspended_at'] !== null) {
+            throw new HttpException('관리자가 정지한 계정이라 글과 댓글을 쓰거나 고칠 수 없습니다.', 403);
+        }
+    }
+
+    public static function isAdmin(): bool
+    {
+        return self::$user !== null && self::$user['role'] === UserModel::ADMIN;
+    }
+
+    /**
+     * @throws HttpException
+     */
+    public static function requireAdmin(): array
+    {
+        $user = self::require();
+        return self::isAdmin() ? $user : throw new HttpException('관리자만 볼 수 있습니다.', 403);
     }
 
     /** 작성자이거나 관리자이면 삭제할 수 있습니다. 수정은 작성자만 할 수 있습니다. */
     public static function canDelete(array $record): bool
     {
         return self::$user !== null
-            && ((int) $record['user_id'] === self::$user['id'] || self::$user['role'] === UserModel::ADMIN);
+            && ((int) $record['user_id'] === self::$user['id'] || self::isAdmin());
     }
 
     /**

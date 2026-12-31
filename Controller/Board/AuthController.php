@@ -62,7 +62,7 @@ class AuthController extends BoardController
             error_log('Verification mail failed: ' . $exception->getMessage());
             return $this->redirectWith('/account', '가입을 마쳤지만 인증 메일을 보내지 못했습니다. 잠시 뒤 다시 보내 주세요.');
         }
-        return $this->redirectWith('/', '가입을 마쳤습니다. ' . $email . '으로 보낸 인증 메일의 링크를 열어 주세요.');
+        return $this->redirectWith('/', '가입을 마쳤습니다. ' . $email . '으로 보낸 인증 메일의 링크에서 이메일 인증을 마쳐 주세요.');
     }
 
     /** GET /login */

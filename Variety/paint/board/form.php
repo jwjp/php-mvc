@@ -3,6 +3,7 @@
 <form class="stack-form" method="post" action="<?= $editing ? '/posts/' . $e($post['id']) : '/posts' ?>" enctype="multipart/form-data" novalidate>
     <input type="hidden" name="_csrf" value="<?= $e($csrfToken) ?>">
     <?php if ($editing): ?><input type="hidden" name="_method" value="PUT"><?php endif ?>
+    <?php if (isset($errors['form'])): ?><p class="field-error" role="alert"><?= $e($errors['form']) ?></p><?php endif ?>
 
     <label for="post-title">제목</label>
     <input id="post-title" name="title" maxlength="100" required value="<?= $e($values['title']) ?>"

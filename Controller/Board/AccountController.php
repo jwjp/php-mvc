@@ -16,6 +16,11 @@ class AccountController extends BoardController
     /** 인증 메일은 1분에 한 번만 다시 보냅니다. */
     private const RESEND_INTERVAL_SECONDS = 60;
 
+    private const EXPIRED = [
+        UserModel::VERIFY_EMAIL => '인증 링크가 만료되었거나 이미 사용되었습니다. 내 정보에서 인증 메일을 다시 받으세요.',
+        UserModel::CHANGE_EMAIL => '이메일 변경 링크가 만료되었거나 이미 사용되었습니다. 내 정보에서 다시 요청하세요.',
+    ];
+
     /** GET /account */
     public function show(): Response
     {
@@ -55,13 +60,22 @@ class AccountController extends BoardController
         return $this->redirectWith('/account', $user['email'] . '으로 인증 메일을 다시 보냈습니다.');
     }
 
-    /** GET /verify-email?token= */
+    /**
+     * GET /verify-email?token=
+     *
+     * 메일 보안 검사가 링크를 미리 열어도 토큰이 쓰이지 않도록, 여기서는 확인 버튼만 보여 줍니다.
+     */
+    public function verifyEmailForm(): Response
+    {
+        return $this->confirmPage(UserModel::VERIFY_EMAIL, '이메일 인증', '버튼을 누르면 이메일 인증이 끝납니다.', '/verify-email', '이메일 인증');
+    }
+
+    /** POST /verify-email */
     public function verifyEmail(): Response
     {
         $userId = $this->users()->consumeToken(UserModel::VERIFY_EMAIL, $this->variables['token'] ?? null)
-            ?? throw new HttpException('인증 링크가 만료되었거나 이미 사용되었습니다. 내 정보에서 인증 메일을 다시 받으세요.', 400);
+            ?? throw new HttpException(self::EXPIRED[UserModel::VERIFY_EMAIL], 400);
         $this->users()->markEmailVerified($userId);
-        // 토큰이 주소창과 방문 기록에 남지 않도록 바로 다른 화면으로 이동합니다.
         return $this->redirectWith(Auth::user() === null ? '/login' : '/', '이메일 인증을 마쳤습니다.');
     }
 
@@ -93,19 +107,25 @@ class AccountController extends BoardController
         $token = $this->users()->issueToken($user['id'], UserModel::CHANGE_EMAIL, 60, $email);
         $mailer = new Mailer($this->environments);
         $mailer->send($email, '[PHP MVC 게시판] 이메일 변경 확인', implode("\n", [
-            $user['display_name'] . '님, 이 주소로 이메일을 바꾸려면 아래 링크를 여세요. 링크는 1시간 동안 한 번 쓸 수 있습니다.',
+            $user['display_name'] . '님, 이 주소로 이메일을 바꾸려면 아래 링크를 열고 버튼을 누르세요. 링크는 1시간 동안 한 번 쓸 수 있습니다.',
             $mailer->url('/account/email/confirm?token=' . $token),
             '',
             '요청한 적이 없다면 이 메일을 무시하세요. 아무것도 바뀌지 않습니다.',
         ]));
-        return $this->redirectWith('/account', $email . '으로 확인 메일을 보냈습니다. 메일의 링크를 열면 이메일이 바뀝니다.');
+        return $this->redirectWith('/account', $email . '으로 확인 메일을 보냈습니다. 메일의 링크에서 확인하면 이메일이 바뀝니다.');
     }
 
     /** GET /account/email/confirm?token= */
+    public function confirmEmailChangeForm(): Response
+    {
+        return $this->confirmPage(UserModel::CHANGE_EMAIL, '이메일 변경', '버튼을 누르면 이 메일을 받은 주소로 계정의 이메일이 바뀝니다.', '/account/email/confirm', '이메일 변경');
+    }
+
+    /** POST /account/email/confirm */
     public function confirmEmailChange(): Response
     {
         $result = $this->users()->confirmEmailChange($this->variables['token'] ?? null)
-            ?? throw new HttpException('이메일 변경 링크가 만료되었거나 이미 사용되었습니다. 내 정보에서 다시 요청하세요.', 400);
+            ?? throw new HttpException(self::EXPIRED[UserModel::CHANGE_EMAIL], 400);
         if (!is_array($result)) {
             throw new HttpException('그사이 다른 회원이 이 이메일을 사용했습니다. 다른 주소로 다시 요청하세요.', 409);
         }
@@ -132,6 +152,18 @@ class AccountController extends BoardController
         $this->users()->deactivate($user['id']);
         Auth::logout();
         return $this->redirectWith('/', '탈퇴했습니다. 이용해 주셔서 감사합니다.');
+    }
+
+    /**
+     * 메일 링크로 연 확인 화면입니다. 토큰은 버튼을 눌러 보낸 POST에서만 사용합니다.
+     */
+    private function confirmPage(string $purpose, string $title, string $message, string $action, string $button): Response
+    {
+        $token = $this->text('token');
+        if ($this->users()->tokenUser($purpose, $token) === null) {
+            throw new HttpException(self::EXPIRED[$purpose], 400);
+        }
+        return $this->page('confirm', $title, ['message' => $message, 'action' => $action, 'button' => $button, 'token' => $token]);
     }
 
     /**

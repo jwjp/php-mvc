@@ -99,7 +99,7 @@ class PostModel extends Model
     public function find(int $id): ?array
     {
         $rows = $this->queryBuilder()->table('posts p')
-            ->select('p.id', 'p.user_id', 'p.title', 'p.body', 'p.created_at', 'p.updated_at', 'u.display_name AS author')
+            ->select('p.id', 'p.user_id', 'p.title', 'p.body', 'p.created_at', 'p.updated_at', 'u.display_name AS author', 'u.login_id AS author_login_id')
             ->join('users u', 'INNER', 'u.id', '=', 'p.user_id')
             ->where('p.id', '=', $id)
             ->where('p.deleted_at', '=', null)
@@ -218,7 +218,7 @@ class PostModel extends Model
     public function comments(int $postId): array
     {
         return $this->queryBuilder()->table('comments c')
-            ->select('c.id', 'c.user_id', 'c.body', 'c.created_at', 'u.display_name AS author')
+            ->select('c.id', 'c.user_id', 'c.body', 'c.created_at', 'u.display_name AS author', 'u.login_id AS author_login_id')
             ->join('users u', 'INNER', 'u.id', '=', 'c.user_id')
             ->where('c.post_id', '=', $postId)
             ->where('c.deleted_at', '=', null)
