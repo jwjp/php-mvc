@@ -1,0 +1,9 @@
+.git
+.github
+.idea
+.vscode
+.sample.ini
+.env*
+*.log
+tests
+Variety/resources/libs/vendor

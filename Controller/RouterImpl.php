@@ -22,11 +22,7 @@ abstract class RouterImpl
 
         try {
             $this->variables = $this->parseRequestVariables();
-            foreach (self::METHODS as $method) {
-                $this->registeringMethod = $method;
-                $this->{strtolower($method)}();
-            }
-            $this->registeringMethod = '';
+            $this->registerRoutes();
             $this->middleware()->guard()->interceptor('before')->pipe();
             $this->dispatch();
             $this->interceptor('after');
@@ -39,6 +35,30 @@ abstract class RouterImpl
             throw $this->exception;
         }
         $this->end();
+    }
+
+    private function registerRoutes(): void
+    {
+        foreach (self::METHODS as $method) {
+            $this->registeringMethod = $method;
+            $this->{strtolower($method)}();
+        }
+        $this->registeringMethod = '';
+    }
+
+    /**
+     * 요청을 처리하지 않고 등록된 라우트만 읽습니다. 콘솔의 routes 명령과 테스트에서 사용합니다.
+     *
+     * @return list<array{method: string, path: string, class: string, action: string}>
+     */
+    public static function routes(): array
+    {
+        $router = (new \ReflectionClass(static::class))->newInstanceWithoutConstructor();
+        $router->registerRoutes();
+        return array_map(
+            static fn (array $route): array => array_combine(['method', 'path', 'class', 'action'], $route),
+            $router->routes
+        );
     }
 
     private function parseRequestVariables(): array

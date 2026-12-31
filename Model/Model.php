@@ -29,23 +29,7 @@ abstract class Model
             throw new \RuntimeException('.sample.ini 환경설정 파일을 찾을 수 없습니다.', 500);
         }
 
-        foreach (['HOST', 'DBNAME', 'USERNAME', 'PASSWORD'] as $key) {
-            if (!isset($ini['DATABASE'][$key])) {
-                throw new \RuntimeException("DATABASE.{$key} 환경설정이 필요합니다.", 500);
-            }
-        }
-
-        $this->pdo = new PDO(
-            'mysql:host=' . $ini['DATABASE']['HOST'] . ';port=' . ($ini['DATABASE']['PORT'] ?? 3306)
-                . ';dbname=' . $ini['DATABASE']['DBNAME'] . ';charset=utf8mb4',
-            (string) $ini['DATABASE']['USERNAME'],
-            (string) $ini['DATABASE']['PASSWORD'],
-            [
-                PDO::ATTR_EMULATE_PREPARES => false,
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
-            ]
-        );
+        $this->pdo = Database::shared($ini);
     }
 
     /**

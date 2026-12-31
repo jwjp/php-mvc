@@ -1,0 +1,44 @@
+# docker compose up --build
+#   게시판      http://127.0.0.1:8088
+#   받은 메일함 http://127.0.0.1:8025 (보낸 메일이 모두 여기로 모입니다)
+#
+# 로컬 체험용입니다. 포트는 이 PC에서만 열리며, 아래 비밀번호를 운영에 쓰지 마세요.
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:${APP_PORT:-8088}:80"
+    environment:
+      APP_BASE_URL: "http://127.0.0.1:${APP_PORT:-8088}"
+      DB_NAME: sample
+      DB_USER: app
+      DB_PASSWORD: local-only
+    depends_on:
+      db:
+        condition: service_healthy
+      mail:
+        condition: service_started
+
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: sample
+      MYSQL_USER: app
+      MYSQL_PASSWORD: local-only
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      # 초기화 중인 임시 서버는 TCP를 열지 않으므로 127.0.0.1로 확인합니다.
+      test: ["CMD-SHELL", "mysql -h127.0.0.1 -uapp -plocal-only sample -e 'SELECT 1'"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  mail:
+    image: axllent/mailpit:v1.35
+    ports:
+      - "127.0.0.1:${MAIL_PORT:-8025}:8025"
+
+volumes:
+  db:

@@ -2,6 +2,7 @@
 
 namespace Controller\Board;
 
+use Controller\AfterResponse;
 use Controller\HttpException;
 use Controller\Response;
 use Model\Board\RateLimiter;
@@ -34,30 +35,36 @@ class PasswordController extends BoardController
         }
 
         $limiter = new RateLimiter($this->environments);
-        if ($limiter->tooMany('reset-ip', Auth::clientIp(), self::IP_LIMIT, self::IP_WINDOW_MINUTES)) {
+        if ($limiter->attempt('reset-ip', Auth::clientIp(), self::IP_LIMIT, self::IP_WINDOW_MINUTES) === null) {
             return $this->page('forgot', '비밀번호 찾기', [
                 'email' => $email,
                 'errors' => ['email' => '요청이 너무 많습니다. ' . self::IP_WINDOW_MINUTES . '분 뒤에 다시 시도하세요.'],
             ], 429);
         }
-        $limiter->hit('reset-ip', Auth::clientIp());
 
         // 가입 여부를 알 수 없도록 결과와 관계없이 같은 메시지를 보여 줍니다.
-        $user = $this->users()->findByEmail($email);
-        if ($user !== null && $user['email_verified_at'] !== null
-            && !$this->users()->sentRecently($user['id'], UserModel::RESET_PASSWORD, 60)) {
-            $token = $this->users()->issueToken($user['id'], UserModel::RESET_PASSWORD, self::LINK_MINUTES);
-            $mailer = new Mailer($this->environments);
-            $mailer->send($user['email'], '[PHP MVC 게시판] 비밀번호 재설정', implode("\n", [
-                $user['display_name'] . '님, 비밀번호 재설정을 요청하셨습니다.',
-                '',
-                '아래 링크에서 새 비밀번호를 정하세요. 링크는 ' . self::LINK_MINUTES . '분 동안 한 번 쓸 수 있습니다.',
-                $mailer->url('/password/reset?token=' . $token),
-                '',
-                '요청한 적이 없다면 이 메일을 무시하세요. 비밀번호는 바뀌지 않습니다.',
-            ]));
-        }
+        // 메일 전송 시간이나 전송 실패로도 드러나지 않도록 응답을 보낸 뒤에 처리합니다.
+        AfterResponse::run(fn () => $this->sendResetMail($email));
         return $this->redirectWith('/login', self::SENT_MESSAGE);
+    }
+
+    private function sendResetMail(string $email): void
+    {
+        $user = $this->users()->findByEmail($email);
+        if ($user === null || $user['email_verified_at'] === null
+            || $this->users()->sentRecently($user['id'], UserModel::RESET_PASSWORD, 60)) {
+            return;
+        }
+        $token = $this->users()->issueToken($user['id'], UserModel::RESET_PASSWORD, self::LINK_MINUTES);
+        $mailer = new Mailer($this->environments);
+        $mailer->send($user['email'], '[PHP MVC 게시판] 비밀번호 재설정', implode("\n", [
+            $user['display_name'] . '님, 비밀번호 재설정을 요청하셨습니다.',
+            '',
+            '아래 링크에서 새 비밀번호를 정하세요. 링크는 ' . self::LINK_MINUTES . '분 동안 한 번 쓸 수 있습니다.',
+            $mailer->url('/password/reset?token=' . $token),
+            '',
+            '요청한 적이 없다면 이 메일을 무시하세요. 비밀번호는 바뀌지 않습니다.',
+        ]));
     }
 
     /** GET /password/reset?token= */

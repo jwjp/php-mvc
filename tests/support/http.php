@@ -84,13 +84,11 @@ function request(string $baseUrl, string $method, string $path, mixed $body = nu
     $raw = curl_exec($curl);
     if ($raw === false) {
         $message = curl_error($curl);
-        curl_close($curl);
         throw new RuntimeException('HTTP request failed: ' . $message);
     }
 
     $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
     $responseContentType = (string) curl_getinfo($curl, CURLINFO_CONTENT_TYPE);
-    curl_close($curl);
 
     $decoded = json_decode($raw, true);
     return [
@@ -181,14 +179,8 @@ function startServer(): void
 function connectDatabase(): PDO
 {
     global $config;
-    $database = $config['DATABASE'];
-    return new PDO(
-        'mysql:host=' . $database['HOST'] . ';port=' . ($database['PORT'] ?? 3306)
-            . ';dbname=' . $database['DBNAME'] . ';charset=utf8mb4',
-        (string) $database['USERNAME'],
-        (string) $database['PASSWORD'],
-        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false]
-    );
+    date_default_timezone_set($config['APP']['TIMEZONE'] ?? 'UTC');
+    return \Model\Database::connect($config);
 }
 
 /** startServer()가 띄운 서버를 종료합니다. 테스트가 실패했으면 서버 로그를 출력합니다. */

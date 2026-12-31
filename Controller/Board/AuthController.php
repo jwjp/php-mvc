@@ -13,6 +13,8 @@ class AuthController extends BoardController
     /** 같은 IP에서 15분 안에 30번 틀리면 잠깁니다. 여러 아이디를 돌아가며 시도하는 경우를 막습니다. */
     private const LOGIN_IP_LIMIT = 30;
     private const LOGIN_WINDOW_MINUTES = 15;
+    /** 같은 IP에서 1시간에 10번까지 가입을 시도할 수 있습니다. 가입마다 메일을 보내기 때문입니다. */
+    private const SIGNUP_IP_LIMIT = 10;
 
     /** GET /signup */
     public function signupForm(): Response
@@ -31,6 +33,14 @@ class AuthController extends BoardController
         $email = $this->text('email');
         $password = $this->text('password');
         $errors = UserModel::signupErrors($loginId, $displayName, $email, $password, $this->text('passwordConfirm'));
+
+        $limiter = new RateLimiter($this->environments);
+        if ($errors === [] && $limiter->attempt('signup-ip', Auth::clientIp(), self::SIGNUP_IP_LIMIT, 60) === null) {
+            return $this->page('signup', '회원 가입', [
+                'values' => ['loginId' => $loginId, 'displayName' => $displayName, 'email' => $email],
+                'errors' => ['form' => '가입 시도가 너무 많습니다. 1시간 뒤에 다시 시도하세요.'],
+            ], 429);
+        }
 
         $result = $errors === [] ? $this->users()->create($loginId, $displayName, $email, $password) : null;
         if (is_string($result)) {
@@ -72,8 +82,13 @@ class AuthController extends BoardController
         $limiter = new RateLimiter($this->environments);
 
         // 비밀번호를 확인하기 전에 막아야, 잠긴 동안 맞는 비밀번호를 찾아내지 못합니다.
-        if ($limiter->tooMany('login-id', $idKey, self::LOGIN_ID_LIMIT, self::LOGIN_WINDOW_MINUTES)
-            || $limiter->tooMany('login-ip', Auth::clientIp(), self::LOGIN_IP_LIMIT, self::LOGIN_WINDOW_MINUTES)) {
+        $idAttempt = $limiter->attempt('login-id', $idKey, self::LOGIN_ID_LIMIT, self::LOGIN_WINDOW_MINUTES);
+        $ipAttempt = $idAttempt === null
+            ? null : $limiter->attempt('login-ip', Auth::clientIp(), self::LOGIN_IP_LIMIT, self::LOGIN_WINDOW_MINUTES);
+        if ($idAttempt === null || $ipAttempt === null) {
+            if ($idAttempt !== null) {
+                $limiter->release($idAttempt);
+            }
             return $this->page('login', '로그인', [
                 'loginId' => $loginId,
                 'errors' => ['form' => '로그인 시도가 너무 많습니다. ' . self::LOGIN_WINDOW_MINUTES . '분 뒤에 다시 시도하거나 비밀번호를 재설정하세요.'],
@@ -82,14 +97,13 @@ class AuthController extends BoardController
 
         $user = $this->users()->verify($loginId, $this->text('password'));
         if ($user === null) {
-            $limiter->hit('login-id', $idKey);
-            $limiter->hit('login-ip', Auth::clientIp());
             return $this->page('login', '로그인', [
                 'loginId' => $loginId,
                 'errors' => ['form' => '아이디 또는 비밀번호가 올바르지 않습니다.'],
             ], 422);
         }
         $limiter->clear('login-id', $idKey);
+        $limiter->release($ipAttempt);
 
         // 로그인이 필요해 이동한 경우 원래 보려던 화면으로 돌아갑니다.
         // 값은 Router::filter()가 정규화한 내부 경로만 저장합니다.

@@ -29,6 +29,11 @@ try {
     verify($response['status'] === 200 && $response['raw'] === '', 'HEAD view must not return a body.');
     $response = request($baseUrl, 'HEAD', '/css/sample.css');
     verify($response['status'] === 200 && $response['raw'] === '', 'HEAD asset must not return a body.');
+    $etag = $response['headers']['etag'] ?? '';
+    $response = request($baseUrl, 'GET', '/css/sample.css', null, null, false, ['If-None-Match: "old", W/' . $etag]);
+    verify($etag !== '' && $response['status'] === 304 && $response['raw'] === '', 'Unchanged assets must return 304.');
+    $response = request($baseUrl, 'GET', '/css/sample.css', null, null, false, ['If-None-Match: "old"']);
+    verify($response['status'] === 200 && $response['raw'] !== '', 'Changed assets must be sent again.');
     $response = request($baseUrl, 'OPTIONS', '/foo');
     verify($response['status'] === 204 && str_contains($response['headers']['allow'] ?? '', 'POST'), 'OPTIONS must advertise allowed methods.');
     $response = request($baseUrl, 'PATCH', '/foo');

@@ -1,0 +1,86 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { php: '8.1', mysql: '8.0' }
+          - { php: '8.3', mysql: '8.4' }
+          - { php: '8.5', mysql: '9' }
+
+    services:
+      mysql:
+        image: mysql:${{ matrix.mysql }}
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=3s
+          --health-timeout=5s
+          --health-retries=30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, pdo_mysql, curl
+          coverage: none
+
+      - name: Install
+        run: |
+          composer --working-dir=Variety/resources/libs validate --strict --no-check-publish
+          composer --working-dir=Variety/resources/libs install --no-interaction --no-progress
+          sed 's/^HOST = .*/HOST = 127.0.0.1/' .sample.ini.example > .sample.ini
+          php bin/console.php migrate
+
+      - name: Lint and static analysis
+        run: |
+          composer --working-dir=Variety/resources/libs lint
+          composer --working-dir=Variety/resources/libs analyse
+
+      - name: Test
+        run: composer --working-dir=Variety/resources/libs test
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start with Docker Compose
+        run: docker compose up --build --detach
+
+      - name: Check pages, assets and blocked files
+        run: |
+          curl --retry 30 --retry-delay 1 --retry-all-errors -fsS -o /dev/null http://127.0.0.1:8088/
+          curl -fsS http://127.0.0.1:8088/ | grep -q 'PHP MVC 게시판'
+          curl -fsS -o /dev/null http://127.0.0.1:8088/css/board.css
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8088/docker/app.ini)" = 404
+
+      - name: Show logs
+        if: failure()
+        run: docker compose logs
