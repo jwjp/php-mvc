@@ -139,6 +139,7 @@ try {
     verify($response['status'] === 303, 'Editing attachments must succeed.');
     $after = storedNames($pdo, $postId);
     verify(count($after) === 2 && isset($after[$imageId]) && !isset($after[$textId]), 'The selected file must be replaced.');
+    clearstatcache(); // 파일은 서버 프로세스가 지우므로 이 프로세스의 확인 결과를 비웁니다.
     verify(!is_file($storage->path($names[$textId])), 'Removed files must be deleted from disk.');
     verify(count(storedNames($pdo, $otherPost)) === 1, 'Files of another post must not be removed.');
     page('POST', '/posts/' . $postId, ['_method' => 'DELETE']);
