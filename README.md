@@ -69,7 +69,7 @@ Controller/Sample/           foo/bar JSON API 샘플 컨트롤러
 Model/Board/                 게시판 회원·글·댓글 Model과 입력 검증
 Model/Sample/                PDO·QueryBuilder 사용 예제
 Variety/paint/               PHP View와 공통 헤더·푸터 (board/, sample/, template/)
-Variety/assets/              공개 CSS, JS, 이미지, 폰트
+Variety/assets/              공개 CSS, JS, 이미지
 database/migrations/         테이블 구조 (이름 순서대로 한 번씩 실행)
 bin/console.php              관리 명령
 Dockerfile, compose.yaml     로컬 체험 환경 (docker/에 설정)
@@ -408,7 +408,7 @@ server {
 }
 ~~~
 
-`/css`, `/js`, `/fonts`, `/images`, `/html` 및 `/favicon.ico`만 정적 파일로 제공하며 확장자와 실제 경로를 검사합니다. 숨김 파일, 상위 경로, PHP 소스, 의존성 폴더는 직접 제공하지 않습니다. 개발 서버와 Apache·Nginx에서 동일한 정책을 사용하며, 이 작은 샘플에서는 정적 응답도 PHP를 거칩니다. 바뀌지 않은 파일은 `ETag`를 비교해 본문 없이 `304`로 답합니다.
+`/css`, `/js`, `/images`, `/fonts` 및 `/favicon.ico`만 정적 파일로 제공하며 확장자와 실제 경로를 검사합니다. 화면은 시스템 글꼴을 쓰므로 `/fonts`는 비어 있습니다. 글꼴이 필요하면 `Variety/assets/fonts`에 넣으세요. 숨김 파일, 상위 경로, PHP 소스, 의존성 폴더는 직접 제공하지 않습니다. 개발 서버와 Apache·Nginx에서 동일한 정책을 사용하며, 이 작은 샘플에서는 정적 응답도 PHP를 거칩니다. 바뀌지 않은 파일은 `ETag`를 비교해 본문 없이 `304`로 답합니다.
 
 세션에는 strict mode, HttpOnly, SameSite=Lax를 적용하고 CSP·nosniff·프레임 차단 헤더를 보냅니다. CSP 기본값은 동일 출처 자산을 허용합니다. 외부 자산을 추가할 때는 `index.php`에서 필요한 출처만 명시하세요. 설계 참고: [PHP 세션 설정](https://www.php.net/manual/en/session.security.ini.php), [OWASP CSRF 방어](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html).
 

@@ -3,7 +3,7 @@
 $path = rawurldecode(explode('?', $_SERVER['REQUEST_URI'] ?? '/')[0]);
 $aliases = [
     'js' => 'js', 'css' => 'css', 'fonts' => 'fonts',
-    'images' => 'images', 'html' => 'html',
+    'images' => 'images',
 ];
 $segments = explode('/', ltrim($path, '/'));
 $alias = $aliases[$segments[0]] ?? null;
@@ -18,7 +18,7 @@ $file = $invalidPath ? false : ($path === '/favicon.ico'
     : realpath(__DIR__ . '/Variety/assets/' . $alias . '/' . implode('/', array_slice($segments, 1))));
 $types = [
     'css' => 'text/css; charset=UTF-8', 'js' => 'text/javascript; charset=UTF-8',
-    'html' => 'text/html; charset=UTF-8', 'png' => 'image/png', 'jpg' => 'image/jpeg',
+    'png' => 'image/png', 'jpg' => 'image/jpeg',
     'jpeg' => 'image/jpeg', 'gif' => 'image/gif', 'webp' => 'image/webp',
     'ico' => 'image/x-icon', 'woff' => 'font/woff', 'woff2' => 'font/woff2',
     'ttf' => 'font/ttf', 'otf' => 'font/otf',
