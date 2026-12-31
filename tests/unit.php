@@ -244,6 +244,19 @@ try {
         check(isset($seen['GET /'], $seen['DELETE /posts/{postId}']), 'Routes are missing');
     });
 
+    test('every asset used by a view exists', function (): void {
+        $root = dirname(__DIR__) . '/Variety/';
+        $found = 0;
+        foreach (glob($root . 'paint/*/*.php') as $view) {
+            preg_match_all('#(?:href|src)="/((?:css|js|images|fonts)/[^"?]+)#', file_get_contents($view), $matches);
+            foreach ($matches[1] as $asset) {
+                $found++;
+                check(is_file($root . 'assets/' . $asset), basename($view) . " uses missing asset {$asset}");
+            }
+        }
+        check($found > 0, 'No assets were found in the views');
+    });
+
     test('migration files are split into statements without comments', function (): void {
         check(Migrator::statements("-- a; b\r\nCREATE TABLE x (\r\n  -- note;\r\n  id INT\r\n);\r\n\r\nSELECT ';' ;\n") === ["CREATE TABLE x (\n\n  id INT\n)", "SELECT ';'"], 'SQL was split incorrectly');
     });
