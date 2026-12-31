@@ -55,7 +55,7 @@ jobs:
       - id: digest
         run: echo "${{ matrix.arch }}=${{ steps.build.outputs.digest }}" >> "$GITHUB_OUTPUT"
 
-  # 두 이미지를 하나의 태그(1.2.3과 1.2)로 묶습니다.
+  # 두 이미지를 하나의 태그(1.2.3, 1.2, latest)로 묶습니다.
   publish:
     needs: image
     runs-on: ubuntu-latest
@@ -75,5 +75,5 @@ jobs:
 
       - run: |
           version="${GITHUB_REF_NAME#v}"
-          docker buildx imagetools create --tag "$IMAGE:$version" --tag "$IMAGE:${version%.*}" "$IMAGE@$AMD64" "$IMAGE@$ARM64"
+          docker buildx imagetools create --tag "$IMAGE:$version" --tag "$IMAGE:${version%.*}" --tag "$IMAGE:latest" "$IMAGE@$AMD64" "$IMAGE@$ARM64"
           docker buildx imagetools inspect "$IMAGE:$version"
