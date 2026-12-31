@@ -1,6 +1,6 @@
 # PHP MVC
 
-요청부터 DB 조회와 HTML·JSON 응답까지 직접 읽고 수정할 수 있는 작은 PHP MVC 프레임워크입니다. 명시적 라우팅, PDO 기반 Model, PHP View, QueryBuilder를 제공하며 별도의 프론트 빌드 없이 회원 가입, 이메일 인증, 로그인 시도 제한, 비밀번호 재설정과 작성자별 권한이 있는 **게시판 예제**와 foo/bar JSON API 샘플을 실행할 수 있습니다.
+요청부터 DB 조회와 HTML·JSON 응답까지 직접 읽고 수정할 수 있는 작은 PHP MVC 프레임워크입니다. 명시적 라우팅, PDO 기반 Model, PHP View, QueryBuilder를 제공하며 별도의 프론트 빌드 없이 회원 가입, 이메일 인증, 로그인 시도 제한, 비밀번호 재설정, 검색, 첨부 파일, 관리자, 탈퇴까지 갖춘 **게시판 예제**와 foo/bar JSON API 샘플을 실행할 수 있습니다.
 
 ## Docker로 바로 실행
 
@@ -17,7 +17,7 @@ docker compose up --build
 
 ## 직접 설치
 
-PHP 8.1 이상, Composer, MySQL 8.x 또는 호환 DB가 필요합니다. PHP의 `mbstring`, `pdo`, `pdo_mysql` 확장을 활성화하세요. 전체 테스트에는 `curl` 확장도 필요합니다. Node.js와 npm은 필요하지 않습니다.
+PHP 8.1 이상, Composer, MySQL 8.x 또는 호환 DB가 필요합니다. PHP의 `mbstring`, `pdo`, `pdo_mysql`, `fileinfo` 확장을 활성화하세요. 전체 테스트에는 `curl` 확장도 필요합니다. Node.js와 npm은 필요하지 않습니다.
 
 모든 명령은 **프로젝트 루트**에서 실행합니다.
 
@@ -44,7 +44,7 @@ php bin/console.php migrate
 composer --working-dir=Variety/resources/libs serve
 ~~~
 
-[http://127.0.0.1:8088/](http://127.0.0.1:8088/)에서 게시판을 엽니다. 회원 가입 후 인증 메일의 링크를 열면 글과 댓글을 쓸 수 있습니다. 개발 설정(`MAIL.TRANSPORT = log`)에서는 메일을 보내지 않고 프로젝트 루트의 `mail.log`에 기록하므로, 그 파일에서 링크를 복사해 여세요. foo/bar JSON API 샘플 화면은 [/sample/view](http://127.0.0.1:8088/sample/view)에 있습니다. 다른 포트는 `php -S 127.0.0.1:8090 -t public dev-server.php`로 실행하세요.
+[http://127.0.0.1:8088/](http://127.0.0.1:8088/)에서 게시판을 엽니다. 회원 가입 후 인증 메일의 링크를 열면 글과 댓글을 쓸 수 있습니다. 개발 설정(`MAIL.TRANSPORT = log`)에서는 메일을 보내지 않고 프로젝트 루트의 `mail.log`에 기록하므로, 그 파일에서 링크를 복사해 여세요. foo/bar JSON API 샘플 화면은 [/sample/view](http://127.0.0.1:8088/sample/view)에 있습니다. 다른 포트는 `php -d display_errors=0 -S 127.0.0.1:8090 -t public dev-server.php`로 실행하세요. 이때 첨부 파일 크기는 PHP 기본값(보통 2MB)으로 제한됩니다. `serve`는 5MB까지 받습니다.
 
 ## 구조와 흐름
 
@@ -57,6 +57,7 @@ Controller/RouterImpl.php    요청 파싱, 매칭, CSRF 검증, lifecycle
 Controller/Controller.php    입력 검증과 PHP View 렌더링
 Controller/Response.php      HTML·JSON 응답과 HTTP 상태
 Controller/HttpException.php 공개 가능한 HTTP 오류
+Controller/UploadedFile.php  업로드 파일 읽기
 Controller/Csrf.php          세션 토큰 생성과 검증
 Model/Database.php           PDO 연결 생성과 공유
 Model/Migrator.php           마이그레이션 실행
@@ -84,9 +85,10 @@ tests/                       단위, 통합, HTTP 테스트 (support/에 공용 
 | `php bin/console.php migrate` | DB를 만들고 아직 실행하지 않은 마이그레이션을 실행 |
 | `php bin/console.php migrate:status` | 마이그레이션 실행 여부 |
 | `php bin/console.php routes` | 등록된 라우트 목록 |
-| `php bin/console.php prune` | 만료된 메일 토큰과 오래된 시도 기록 삭제. 하루에 한 번 실행하면 충분합니다 |
+| `php bin/console.php user:role <아이디> <member\|admin>` | 회원의 역할 변경 |
+| `php bin/console.php prune` | 만료된 메일 토큰, 오래된 시도 기록, 삭제한 지 30일 지난 글의 첨부 파일 삭제. 하루에 한 번 실행하면 충분합니다 |
 
-테이블을 바꿀 때는 `database/migrations/002_설명.sql`처럼 다음 번호로 파일을 추가하세요. 이미 실행한 파일은 고치지 않습니다. MySQL의 DDL은 롤백되지 않으므로 파일 하나에 `ALTER` 하나 또는 `CREATE TABLE IF NOT EXISTS`만 넣어야 중간에 실패해도 다시 실행할 수 있습니다.
+테이블을 바꿀 때는 `database/migrations/005_설명.sql`처럼 다음 번호로 파일을 추가하세요. 이미 실행한 파일은 고치지 않습니다. MySQL의 DDL은 롤백되지 않으므로 파일 하나에 `ALTER` 하나 또는 `CREATE TABLE IF NOT EXISTS`만 넣어야 중간에 실패해도 다시 실행할 수 있습니다.
 
 ## 라우트와 컨트롤러
 
@@ -134,6 +136,10 @@ throw new HttpException('레코드를 찾을 수 없습니다.', 404);
 ~~~
 
 `HttpException`의 메시지는 사용자에게 공개됩니다. 내부 오류에는 일반 예외를 쓰세요. 운영 모드의 일반 예외는 세부 정보가 없는 `500` JSON이 되며 실제 오류는 PHP 서버 로그에 기록됩니다.
+
+파일은 `Response::file($path, $contentType, $name, $inline)`로 보냅니다. 메모리에 올리지 않고 보내며, `$inline`이 `false`(기본값)이면 브라우저가 열지 않고 내려받습니다. 업로드한 파일은 `UploadedFile::all('files')`로 읽습니다. 브라우저가 보낸 이름과 형식은 믿을 수 없으므로 저장할 이름은 새로 만드세요.
+
+응답을 보낸 뒤 느린 작업을 하려면 `AfterResponse::run(fn () => ...)`을 씁니다. 같은 프로세스에서 실행하고 실패는 서버 로그에만 남으므로, 꼭 성공해야 하는 작업에는 쓰지 마세요.
 
 ## View와 Lifecycle
 
@@ -267,19 +273,23 @@ return $this->queryBuilder()->transaction(function (\Model\QueryBuilder $qb) {
 
 | Method | Path | 동작 | 권한 |
 | --- | --- | --- | --- |
-| GET | `/` | 글 목록, `?page=`로 10개씩 | 누구나 |
+| GET | `/` | 글 목록, `?page=`로 10개씩, `?q=`로 검색 | 누구나 |
 | GET | `/posts/{postId}` | 글과 댓글 | 누구나 |
 | GET·POST | `/posts/new`, `/posts` | 글쓰기 화면, 등록 | 로그인 |
 | GET·PUT | `/posts/{postId}/edit`, `/posts/{postId}` | 수정 화면, 저장 | 작성자 |
-| DELETE | `/posts/{postId}` | 글과 댓글 삭제 (soft delete) | 작성자 |
+| DELETE | `/posts/{postId}` | 글과 댓글 삭제 (soft delete) | 작성자, 관리자 |
+| GET | `/attachments/{attachmentId}` | 첨부 파일 | 누구나 |
 | POST | `/posts/{postId}/comments` | 댓글 등록 | 로그인 |
-| DELETE | `/comments/{commentId}` | 댓글 삭제 | 작성자 |
+| DELETE | `/comments/{commentId}` | 댓글 삭제 | 작성자, 관리자 |
 | GET·POST | `/signup`, `/login` | 가입, 로그인 | 누구나 |
 | POST | `/logout` | 로그아웃 | 누구나 |
 | GET | `/verify-email?token=` | 메일 링크로 이메일 인증 | 누구나 |
 | GET | `/account` | 내 정보, 인증 상태 | 로그인 |
 | POST | `/account/verify-email` | 인증 메일 다시 보내기 (1분에 1번) | 로그인 |
 | POST | `/account/password` | 현재 비밀번호 확인 후 변경 | 로그인 |
+| POST | `/account/email` | 비밀번호 확인 후 새 주소로 확인 메일 전송 | 로그인 |
+| GET | `/account/email/confirm?token=` | 메일 링크로 이메일 변경 | 링크 소지자 |
+| POST | `/account/delete` | 비밀번호 확인 후 탈퇴 | 로그인 |
 | GET·POST | `/password/forgot` | 재설정 링크 요청 | 누구나 |
 | GET·POST | `/password/reset?token=`, `/password/reset` | 새 비밀번호 저장 | 링크 소지자 |
 
@@ -303,6 +313,13 @@ PUT·DELETE는 HTML 폼의 `_method` hidden input으로 보냅니다.
 - 댓글을 추가할 때 글 행을 `FOR UPDATE`로 잠가, 동시에 삭제된 글에 댓글이 남지 않게 합니다.
 - 목록의 댓글 수는 글마다 쿼리하지 않고 한 페이지 분량을 `IN`과 `GROUP BY`로 한 번에 셉니다.
 
+### 검색, 첨부 파일, 관리자
+
+- 검색어를 공백으로 나눠 모든 단어가 제목이나 본문에 있는 글을 찾습니다(최대 5단어). `%`와 `_`는 글자 그대로 찾습니다. `LIKE`로 전체를 훑으므로 글이 아주 많다면 MySQL의 `FULLTEXT` 색인으로 바꾸세요.
+- 파일은 글마다 5개, 하나에 5MB까지 첨부합니다. 받는 형식은 `Model/Board/AttachmentStorage.php`에 있습니다. 이미지는 내용까지 확인하고 화면에 보여 주며, 나머지는 항상 내려받게 합니다.
+- 파일은 웹 루트 밖의 `APP.UPLOAD_DIR`에 무작위 이름으로 저장합니다. 글을 삭제하면 바로 열 수 없고, 30일 뒤 `prune`이 파일을 지웁니다. 바이러스 검사는 하지 않습니다.
+- 관리자는 다른 회원의 글과 댓글을 삭제할 수 있지만 수정할 수는 없습니다. 역할은 화면이 아니라 `user:role` 명령으로만 바꿉니다.
+
 ### 이메일 인증과 비밀번호 재설정
 
 - 가입하면 인증 링크를 보냅니다. 링크는 24시간, 재설정 링크는 30분 동안 한 번만 쓸 수 있습니다. 새 링크를 보내면 이전 링크는 무효가 됩니다.
@@ -325,7 +342,10 @@ PUT·DELETE는 HTML 폼의 `_method` hidden input으로 보냅니다.
 
 로그인에 성공하거나 비밀번호를 재설정하면 그 아이디의 실패 기록을 지웁니다. IP는 `REMOTE_ADDR`을 씁니다. 리버스 프록시 뒤라면 웹서버가 실제 클라이언트 IP로 바꾸도록 설정하세요. 앱이 `X-Forwarded-For`를 직접 믿으면 누구나 IP를 바꿔 제한을 피할 수 있습니다.
 
-이메일 주소 변경과 회원 탈퇴는 포함하지 않습니다.
+### 이메일 변경과 탈퇴
+
+- 이메일은 현재 비밀번호를 확인한 뒤, 새 주소로 보낸 링크(1시간)를 열어야 바뀝니다. 인증했던 이전 주소에는 변경 사실을 알리고, 이전 주소로 보낸 재설정 링크는 무효로 합니다.
+- 탈퇴하면 아이디, 이름, 이메일, 비밀번호를 지우고 모든 기기에서 로그아웃합니다. 글과 댓글은 "탈퇴한 회원"의 글로 남습니다. 같은 아이디와 이메일로 다시 가입할 수 있습니다.
 
 ## 샘플 API
 
@@ -355,6 +375,8 @@ PUT·DELETE는 HTML 폼의 `_method` hidden input으로 보냅니다.
 | `APP.DEBUG` | false. 개발 중에만 true |
 | `APP.TIMEZONE` | 예제는 Asia/Seoul, 생략 시 UTC |
 | `APP.MAX_BODY_BYTES` | 1048576, 요청 본문 최대 바이트 |
+| `APP.MAX_UPLOAD_BYTES` | 27262976, 파일을 받는 multipart 본문의 최대 바이트. PHP의 `upload_max_filesize`, `post_max_size`도 함께 늘려야 합니다 |
+| `APP.UPLOAD_DIR` | `storage/uploads`. 상대 경로는 프로젝트 루트 기준이며 `public/` 밖에 두고, 웹서버 계정이 쓸 수 있어야 합니다 |
 | `APP.SESSION_SECURE` | false. 직접 HTTPS는 자동 적용; HTTPS 종료 프록시 뒤에서는 true |
 | `DATABASE.PORT` | 생략 시 3306 |
 | `APP.BASE_URL` | 메일 링크에 쓰는 사이트 절대 주소. 예: `https://board.example.com` |
@@ -376,7 +398,7 @@ server {
     listen 80;
     server_name example.test;
     root /path/to/php-mvc/public;
-    client_max_body_size 1m;
+    client_max_body_size 26m;
 
     location / {
         include fastcgi_params;
@@ -400,6 +422,9 @@ composer --working-dir=Variety/resources/libs test
 - `test:integration`: MySQL로 마이그레이션, 연결 공유와 시간대, 동시 시도 제한을, 시험용 서버로 SMTP 전송을 검사합니다.
 - `test:smoke`: 실제 HTTP 서버와 MySQL로 CRUD, CSRF, 요청 제한, 정적 파일 차단, soft delete, QueryBuilder 실행과 rollback, 운영 모드 오류 응답을 검사합니다.
 - `test:board`: 실제 HTTP 서버와 MySQL로 게시판의 가입, 이메일 인증, 로그인 시도 제한, 비밀번호 재설정·변경, 세션 교체, 글·댓글 작성과 escape, 작성자 권한, 페이지네이션을 검사합니다. `MAIL.TRANSPORT = log` 설정에서 메일 로그의 링크를 읽어 확인합니다. 테스트가 만든 회원, 글, 시도 기록은 종료 시 삭제합니다.
+- `test:community`: 검색, 첨부 파일, 관리자, 이메일 변경, 탈퇴를 `test:board`와 같은 방식으로 검사합니다.
+
+각 테스트는 서로 독립적이므로 동시에 실행할 수 있습니다.
 
 테스트 DB 설정을 따로 준비하는 것을 권장합니다. `PHP_MVC_CONFIG`는 테스트와 자동 시작 서버 모두에 적용됩니다. 테스트가 만든 행은 종료 시 정리하고 QueryBuilder 상세 검사는 연결 전용 임시 테이블을 사용합니다. 테스트 계정에는 `CREATE TEMPORARY TABLES` 권한과, 임시 데이터베이스(`php_mvc_migrate_*`)를 만들고 지울 권한이 필요합니다.
 
@@ -419,6 +444,7 @@ composer --working-dir=Variety/resources/libs test
 - `/modules` 제공과 npm 의존성, 중복 autoloader를 제거했습니다. Composer 설치 후 자체 PHP·CSS·JS만으로 실행합니다.
 - `/`는 이제 게시판 목록입니다. foo/bar 샘플 화면은 `/sample/view`에서 엽니다. 기존 DB에는 `php bin/console.php migrate`를 실행해 게시판 테이블을 추가하세요.
 - `database/schema.sql`은 `database/migrations`로 바뀌었습니다. 기존 DB에서도 `migrate`를 그대로 실행하면 됩니다.
+- 게시판에 새 컬럼과 `attachments` 테이블이 필요합니다. 코드를 받은 뒤 `php bin/console.php migrate`를 실행하세요.
 - DB 연결의 시간대를 `APP.TIMEZONE`에 맞춥니다. DB 서버의 시간대가 이와 달랐다면 이전에 저장한 시각은 그 차이만큼 다르게 보입니다.
 - `RateLimiter`의 `tooMany()`와 `hit()`은 `attempt()` 하나로 바뀌었습니다.
 - View 변수 이름 `e`는 escape 함수로 예약되어 있습니다.

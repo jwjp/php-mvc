@@ -5,87 +5,7 @@ declare(strict_types=1);
 // 게시판 예제의 HTTP 테스트입니다. 실제 서버와 MySQL로 가입, 이메일 인증, 로그인 제한,
 // 비밀번호 재설정·변경, 글·댓글, 권한을 확인합니다. MAIL.TRANSPORT = log 설정이 필요합니다.
 
-require __DIR__ . '/support/http.php';
-
-$createdUserIds = [];
-
-/** 브라우저처럼 HTML을 요청합니다. 본문은 form 형식으로 보냅니다. */
-function page(string $method, string $path, ?array $form = null): array
-{
-    global $baseUrl;
-    return request($baseUrl, $method, $path, $form, $form === null ? null : 'application/x-www-form-urlencoded', true, ['Accept: text/html']);
-}
-
-/** 새 세션을 열고 CSRF 토큰을 받습니다. 다른 회원으로 바꿀 때 사용합니다. */
-function freshSession(): void
-{
-    global $baseUrl, $requestCookie, $csrfToken;
-    $requestCookie = $csrfToken = '';
-    refreshToken();
-}
-
-/** 로그인·로그아웃으로 세션이 바뀐 뒤 새 CSRF 토큰을 받습니다. */
-function refreshToken(): void
-{
-    global $baseUrl, $csrfToken;
-    $csrfToken = request($baseUrl, 'GET', '/csrf-token')['body']['token'] ?? '';
-    verify(strlen($csrfToken) === 64, 'A CSRF token must be issued.');
-}
-
-/** 메일 로그 파일 경로입니다. 이 테스트는 MAIL.TRANSPORT = log 설정이 필요합니다. */
-function mailLogPath(): string
-{
-    global $config, $root;
-    verify(($config['MAIL']['TRANSPORT'] ?? 'log') === 'log', 'Board tests require MAIL.TRANSPORT = log.');
-    $path = $config['MAIL']['LOG_PATH'] ?? 'mail.log';
-    return preg_match('#^([A-Za-z]:)?[\\\\/]#', $path) ? $path : $root . '/' . $path;
-}
-
-/** 받는 사람에게 마지막으로 보낸 메일에서 링크 경로(/...?token=...)를 꺼냅니다. */
-function lastMailLink(string $to, string $path): ?string
-{
-    $log = is_file(mailLogPath()) ? (string) file_get_contents(mailLogPath()) : '';
-    $found = null;
-    foreach (explode("\n=== ", "\n" . $log) as $message) {
-        if (str_contains($message, "\nTo: {$to}\n")
-            && preg_match('#https?://[^/\s]+(' . preg_quote($path, '#') . '\?token=[a-f0-9]{64})#', $message, $match)) {
-            $found = $match[1];
-        }
-    }
-    return $found;
-}
-
-function mailCount(string $to): int
-{
-    $log = is_file(mailLogPath()) ? (string) file_get_contents(mailLogPath()) : '';
-    return substr_count($log, "\nTo: {$to}\n");
-}
-
-function signup(string $loginId, string $password): int
-{
-    global $pdo, $createdUserIds, $requestCookie;
-    $before = $requestCookie;
-    $response = page('POST', '/signup', [
-        'loginId' => $loginId, 'displayName' => 'Tester ' . $loginId, 'email' => $loginId . '@example.test',
-        'password' => $password, 'passwordConfirm' => $password,
-    ]);
-    verify($response['status'] === 303 && ($response['headers']['location'] ?? '') === '/', 'Signup must redirect to the list.');
-    verify($requestCookie !== $before, 'Signup must issue a new session ID.');
-    $statement = $pdo->prepare('SELECT id FROM users WHERE login_id = ?');
-    $statement->execute([$loginId]);
-    $id = (int) $statement->fetchColumn();
-    verify($id > 0, 'Signup must create the user.');
-    $createdUserIds[] = $id;
-    refreshToken();
-    return $id;
-}
-
-function createdId(array $response, string $pattern): int
-{
-    verify($response['status'] === 303, 'Expected a 303 redirect, got ' . $response['status'] . '.');
-    verify(preg_match($pattern, $response['headers']['location'] ?? '', $match) === 1, 'Unexpected redirect target.');
-    return (int) $match[1];
-}
+require __DIR__ . '/support/board.php';
 
 try {
     startServer();
@@ -304,23 +224,7 @@ try {
 } finally {
     try {
         if (isset($pdo, $startedAt, $suffix)) {
-            // 이 테스트가 남긴 시도 기록만 지웁니다. 같은 IP의 다른 기록은 그대로 둡니다.
-            // RateLimiter와 같은 방식(버킷 . "\0" . 키)으로 해시를 만듭니다.
-            $hashes = [hash('sha256', "login-ip\0" . '127.0.0.1'), hash('sha256', "reset-ip\0" . '127.0.0.1'),
-                hash('sha256', "signup-ip\0" . '127.0.0.1')];
-            foreach (['owner_', 'other_', 'missing_'] as $prefix) {
-                $hashes[] = hash('sha256', "login-id\0" . $prefix . $suffix);
-            }
-            $placeholders = implode(',', array_fill(0, count($hashes), '?'));
-            $pdo->prepare("DELETE FROM rate_limits WHERE created_at >= ? AND key_hash IN ({$placeholders})")
-                ->execute([$startedAt, ...$hashes]);
-        }
-        if (isset($pdo) && $createdUserIds !== []) {
-            $placeholders = implode(',', array_fill(0, count($createdUserIds), '?'));
-            $pdo->prepare("DELETE c FROM comments c JOIN posts p ON p.id = c.post_id WHERE p.user_id IN ({$placeholders})")->execute($createdUserIds);
-            $pdo->prepare("DELETE FROM comments WHERE user_id IN ({$placeholders})")->execute($createdUserIds);
-            $pdo->prepare("DELETE FROM posts WHERE user_id IN ({$placeholders})")->execute($createdUserIds);
-            $pdo->prepare("DELETE FROM users WHERE id IN ({$placeholders})")->execute($createdUserIds);
+            cleanUpBoard($pdo, $startedAt, ['owner_' . $suffix, 'other_' . $suffix, 'missing_' . $suffix]);
         }
     } catch (Throwable $cleanupError) {
         fwrite(STDERR, '[FAIL] Test cleanup: ' . $cleanupError->getMessage() . "\n");

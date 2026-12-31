@@ -25,6 +25,10 @@ $error = static function (string $name) use ($errors, $e): string {
             </form>
         <?php endif ?>
     </dd>
+    <?php if ($currentUser['role'] === 'admin'): ?>
+        <dt>역할</dt>
+        <dd>관리자</dd>
+    <?php endif ?>
 </dl>
 
 <h2 class="section-title">비밀번호 변경</h2>
@@ -46,5 +50,37 @@ $error = static function (string $name) use ($errors, $e): string {
 
     <div class="form-actions">
         <button type="submit">비밀번호 변경</button>
+    </div>
+</form>
+
+<h2 class="section-title">이메일 변경</h2>
+<form class="stack-form narrow" method="post" action="/account/email" novalidate>
+    <input type="hidden" name="_csrf" value="<?= $e($csrfToken) ?>">
+
+    <label for="email">새 이메일</label>
+    <input id="email" name="email" type="email" autocomplete="email" required maxlength="254" value="<?= $e($newEmail ?? '') ?>" <?= $field('email') ?>>
+    <?= $error('email') ?>
+    <p class="hint">새 주소로 보낸 메일의 링크를 열면 바뀝니다.</p>
+
+    <label for="emailPassword">현재 비밀번호</label>
+    <input id="emailPassword" name="emailPassword" type="password" autocomplete="current-password" required <?= $field('emailPassword') ?>>
+    <?= $error('emailPassword') ?>
+
+    <div class="form-actions">
+        <button type="submit">확인 메일 받기</button>
+    </div>
+</form>
+
+<h2 class="section-title">탈퇴</h2>
+<p class="lead">아이디, 이름, 이메일을 지웁니다. 쓴 글과 댓글은 "탈퇴한 회원"의 글로 남으므로, 지우고 싶은 글은 먼저 삭제하세요. 되돌릴 수 없습니다.</p>
+<form class="stack-form narrow" method="post" action="/account/delete" data-confirm="정말 탈퇴할까요? 되돌릴 수 없습니다." novalidate>
+    <input type="hidden" name="_csrf" value="<?= $e($csrfToken) ?>">
+
+    <label for="deletePassword">현재 비밀번호</label>
+    <input id="deletePassword" name="deletePassword" type="password" autocomplete="current-password" required <?= $field('deletePassword') ?>>
+    <?= $error('deletePassword') ?>
+
+    <div class="form-actions">
+        <button type="submit" class="danger-button">탈퇴</button>
     </div>
 </form>

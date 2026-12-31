@@ -13,6 +13,7 @@ COPY docker/php.ini /usr/local/etc/php/conf.d/app.ini
 WORKDIR /app
 COPY . .
 COPY --from=vendor /app/Variety/resources/libs/vendor Variety/resources/libs/vendor
+RUN install -d -o www-data -g www-data storage/uploads
 ENV PHP_MVC_CONFIG=/app/docker/app.ini
 EXPOSE 80
 CMD ["sh", "-c", "php bin/console.php migrate && exec apache2-foreground"]

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= $e($title) ?> · PHP MVC 게시판</title>
-    <link rel="stylesheet" href="/css/board.css?v=2">
+    <link rel="stylesheet" href="/css/board.css?v=3">
     <script type="module" src="/js/board.js?v=1"></script>
 </head>
 <body>

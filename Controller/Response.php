@@ -11,7 +11,8 @@ final class Response
         public readonly string $body,
         public readonly int $status,
         public readonly string $contentType,
-        public readonly array $headers = []
+        public readonly array $headers = [],
+        public readonly ?string $file = null
     ) {
         if ($status < 200 || $status > 599) {
             throw new \InvalidArgumentException('Invalid HTTP response status.');
@@ -51,6 +52,22 @@ final class Response
         return new self('', $status, 'text/html; charset=UTF-8', ['Location' => $path]);
     }
 
+    /**
+     * 파일을 메모리에 올리지 않고 보냅니다. $inline이 false이면 브라우저가 열지 않고 내려받습니다.
+     */
+    public static function file(string $path, string $contentType, string $name, bool $inline = false): self
+    {
+        $fallback = preg_replace('/[^A-Za-z0-9._-]+/', '_', $name);
+        return new self('', 200, $contentType, [
+            'Content-Length' => (string) filesize($path),
+            'Content-Disposition' => ($inline ? 'inline' : 'attachment')
+                . '; filename="' . $fallback . '"; filename*=UTF-8\'\'' . rawurlencode($name),
+            // 올린 파일이 이 사이트의 페이지처럼 동작하지 못하게 합니다.
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+            'Cache-Control' => 'private, max-age=300',
+        ], $path);
+    }
+
     public function send(): void
     {
         http_response_code($this->status);
@@ -59,6 +76,17 @@ final class Response
             header($name . ': ' . $value);
         }
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD' && !in_array($this->status, [204, 304], true)) {
+            if ($this->file !== null) {
+                // 받는 동안 같은 사용자의 다른 요청이 세션을 기다리지 않게 합니다.
+                if (session_status() === PHP_SESSION_ACTIVE) {
+                    session_write_close();
+                }
+                while (ob_get_level() > 0) {
+                    ob_end_clean();
+                }
+                readfile($this->file);
+                return;
+            }
             echo $this->body;
         }
     }

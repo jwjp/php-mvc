@@ -32,6 +32,17 @@ final class Text
     }
 
     /**
+     * 검색어를 LIKE 조건의 단어로 나눕니다. %와 _는 글자 그대로 찾습니다.
+     *
+     * @return list<string> 앞뒤에 %가 붙은 단어. 최대 5개
+     */
+    public static function searchPatterns(string $query): array
+    {
+        $words = preg_split('/\s+/u', $query, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        return array_map(static fn (string $word): string => '%' . addcslashes($word, '\\%_') . '%', array_slice($words, 0, 5));
+    }
+
+    /**
      * 양의 정수 ID만 받습니다. 경로 파라미터처럼 문자열로 들어온 값도 처리합니다.
      */
     public static function id(mixed $value): ?int

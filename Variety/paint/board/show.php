@@ -1,4 +1,10 @@
-<?php $isOwner = $currentUser !== null && (int) $post['user_id'] === $currentUser['id']; ?>
+<?php
+use Controller\Board\Auth;
+use Model\Board\AttachmentStorage;
+
+$isOwner = $currentUser !== null && (int) $post['user_id'] === $currentUser['id'];
+$images = array_filter($attachments, static fn (array $file): bool => AttachmentStorage::isImage($file['mime']));
+?>
 <article class="post">
     <header class="post-head">
         <h1><?= $e($post['title']) ?></h1>
@@ -8,10 +14,25 @@
         </p>
     </header>
     <div class="post-body"><?= nl2br($e($post['body']), false) ?></div>
+    <?php foreach ($images as $file): ?>
+        <p class="post-image"><img src="/attachments/<?= $e($file['id']) ?>" alt="<?= $e($file['original_name']) ?>" loading="lazy"></p>
+    <?php endforeach ?>
+    <?php if ($attachments !== []): ?>
+        <section class="files" aria-labelledby="files-heading">
+            <h2 id="files-heading">첨부 파일</h2>
+            <ul>
+                <?php foreach ($attachments as $file): ?>
+                    <li><a href="/attachments/<?= $e($file['id']) ?>"><?= $e($file['original_name']) ?></a> <span class="muted"><?= $e(AttachmentStorage::formatSize((int) $file['size'])) ?></span></li>
+                <?php endforeach ?>
+            </ul>
+        </section>
+    <?php endif ?>
     <footer class="post-actions">
         <a href="/">목록</a>
         <?php if ($isOwner): ?>
             <a href="/posts/<?= $e($post['id']) ?>/edit">수정</a>
+        <?php endif ?>
+        <?php if (Auth::canDelete($post)): ?>
             <form method="post" action="/posts/<?= $e($post['id']) ?>" data-confirm="이 글과 댓글을 모두 삭제할까요?">
                 <input type="hidden" name="_csrf" value="<?= $e($csrfToken) ?>">
                 <input type="hidden" name="_method" value="DELETE">
@@ -31,7 +52,7 @@
                         <?= $e($comment['author']) ?> · <time datetime="<?= $e($comment['created_at']) ?>"><?= $e(substr($comment['created_at'], 0, 16)) ?></time>
                     </p>
                     <p class="comment-body"><?= nl2br($e($comment['body']), false) ?></p>
-                    <?php if ($currentUser !== null && (int) $comment['user_id'] === $currentUser['id']): ?>
+                    <?php if (Auth::canDelete($comment)): ?>
                         <form method="post" action="/comments/<?= $e($comment['id']) ?>" data-confirm="댓글을 삭제할까요?">
                             <input type="hidden" name="_csrf" value="<?= $e($csrfToken) ?>">
                             <input type="hidden" name="_method" value="DELETE">

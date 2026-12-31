@@ -20,6 +20,7 @@ class CommentController extends BoardController
             return $this->page('show', $post['title'], [
                 'post' => $post,
                 'comments' => $this->posts()->comments((int) $post['id']),
+                'attachments' => $this->posts()->attachments((int) $post['id']),
                 'commentBody' => $body,
                 'errors' => $errors,
             ], 422);
@@ -39,7 +40,7 @@ class CommentController extends BoardController
         $id = $this->idParameter('commentId');
         $comment = $this->posts()->findComment($id)
             ?? throw new HttpException('요청한 댓글을 찾을 수 없습니다.', 404);
-        Auth::requireOwner($comment);
+        Auth::requireDelete($comment);
 
         $this->posts()->deleteComment($id);
         return $this->redirectWith('/posts/' . $comment['post_id'] . '#comments', '댓글을 삭제했습니다.');
