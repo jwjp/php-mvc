@@ -1,8 +1,4 @@
-CREATE DATABASE IF NOT EXISTS sample
-    DEFAULT CHARACTER SET utf8mb4
-    DEFAULT COLLATE utf8mb4_unicode_ci;
-
-USE sample;
+-- 예전 database/schema.sql과 같은 구조입니다. 이미 만든 DB에서 실행해도 바뀌는 것이 없습니다.
 
 CREATE TABLE IF NOT EXISTS foo (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

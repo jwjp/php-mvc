@@ -117,6 +117,7 @@ class QueryBuilder
                 'ALPHABET' => ctype_alpha((string) $value),
                 'PHONE' => preg_match('/^[0-9]{3}-[0-9]{4}-[0-9]{4}$/D', (string) $value) === 1,
                 'EMAIL' => filter_var($value, FILTER_VALIDATE_EMAIL) !== false,
+                default => false,
             };
             if (!$valid) {
                 throw new HttpException("Invalid {$type} value.");

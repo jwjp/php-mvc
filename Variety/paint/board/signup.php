@@ -9,6 +9,7 @@ $error = static function (string $name) use ($errors, $e): string {
 <h1>회원 가입</h1>
 <form class="stack-form narrow" method="post" action="/signup" novalidate>
     <input type="hidden" name="_csrf" value="<?= $e($csrfToken) ?>">
+    <?php if (isset($errors['form'])): ?><p class="field-error" role="alert"><?= $e($errors['form']) ?></p><?php endif ?>
 
     <label for="loginId">아이디</label>
     <input id="loginId" name="loginId" autocomplete="username" required maxlength="30" value="<?= $e($values['loginId']) ?>" <?= $field('loginId') ?>>

@@ -31,14 +31,16 @@ class AccountController extends BoardController
 
         // 로그인된 세션을 가로챈 사람이 현재 비밀번호를 추측하지 못하도록 로그인과 같은 제한을 씁니다.
         $limiter = new RateLimiter($this->environments);
-        if ($limiter->tooMany('login-id', $user['login_id'], 5, 15)) {
+        $attempt = $limiter->attempt('login-id', $user['login_id'], 5, 15);
+        if ($attempt === null) {
             return $this->page('account', '내 정보', [
                 'errors' => ['currentPassword' => '시도가 너무 많습니다. 15분 뒤에 다시 시도하세요.'],
             ], 429);
         }
         if ($this->users()->verify($user['login_id'], $this->text('currentPassword')) === null) {
-            $limiter->hit('login-id', $user['login_id']);
             $errors = ['currentPassword' => '현재 비밀번호가 올바르지 않습니다.'] + $errors;
+        } else {
+            $limiter->release($attempt);
         }
         if ($errors !== []) {
             return $this->page('account', '내 정보', ['errors' => $errors], 422);

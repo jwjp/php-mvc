@@ -15,8 +15,14 @@ USERNAME = root
 PASSWORD = "root"
 
 [MAIL]
-; log: append messages to LOG_PATH (development). mail: send with PHP mail().
+; log: append messages to LOG_PATH (development). smtp: use SMTP_* below. mail: send with PHP mail().
 TRANSPORT = log
 FROM = "PHP MVC <no-reply@example.test>"
 ; Relative paths are resolved from the project root. Keep it outside public/.
 LOG_PATH = mail.log
+; SMTP_ENCRYPTION: starttls (port 587), tls (port 465) or none (local mail server only).
+;SMTP_HOST = smtp.example.com
+;SMTP_PORT = 587
+;SMTP_ENCRYPTION = starttls
+;SMTP_USERNAME = "user"
+;SMTP_PASSWORD = "password"

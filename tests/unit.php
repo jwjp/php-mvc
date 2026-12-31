@@ -2,14 +2,17 @@
 
 declare(strict_types=1);
 
+use Controller\Board\SmtpClient;
 use Controller\Controller;
 use Controller\Csrf;
 use Controller\HttpException;
 use Controller\Response;
+use Controller\Router;
 use Controller\RouterImpl;
 use Model\Board\PostModel;
 use Model\Board\Text;
 use Model\Board\UserModel;
+use Model\Migrator;
 use Model\QueryBuilder;
 
 require dirname(__DIR__) . '/Variety/resources/libs/vendor/autoload.php';
@@ -227,6 +230,28 @@ try {
         $loginId = 'user';
         $email = 'user@example.test';
         check(array_keys(UserModel::signupErrors($loginId, $name, $email, 'password1', 'password2')) === ['passwordConfirm'], 'Password confirmation must match');
+    });
+
+    test('every registered route points to a public action and is declared once', function (): void {
+        $seen = [];
+        foreach (Router::routes() as ['method' => $method, 'path' => $path, 'class' => $class, 'action' => $action]) {
+            check(is_subclass_of($class, Controller::class) && method_exists($class, $action), "{$method} {$path} has no action");
+            $reflection = new ReflectionMethod($class, $action);
+            check($reflection->isPublic() && $reflection->getNumberOfRequiredParameters() === 0, "{$method} {$path} cannot be called");
+            check(!isset($seen["{$method} {$path}"]), "{$method} {$path} is declared twice");
+            $seen["{$method} {$path}"] = true;
+        }
+        check(isset($seen['GET /'], $seen['DELETE /posts/{postId}']), 'Routes are missing');
+    });
+
+    test('migration files are split into statements without comments', function (): void {
+        check(Migrator::statements("-- a; b\r\nCREATE TABLE x (\r\n  -- note;\r\n  id INT\r\n);\r\n\r\nSELECT ';' ;\n") === ["CREATE TABLE x (\n\n  id INT\n)", "SELECT ';'"], 'SQL was split incorrectly');
+    });
+
+    test('SMTP never sends credentials without encryption', function (): void {
+        rejects(fn () => new SmtpClient('mail.example.test', 25, 'none', 'user', 'secret'), RuntimeException::class);
+        rejects(fn () => new SmtpClient('mail.example.test', 25, 'ssl'), RuntimeException::class);
+        rejects(fn () => new SmtpClient('', 587), RuntimeException::class);
     });
 } catch (Throwable $exception) {
     ob_end_clean();

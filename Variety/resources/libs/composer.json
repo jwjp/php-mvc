@@ -10,7 +10,8 @@
         "ext-pdo_mysql": "*"
     },
     "require-dev": {
-        "ext-curl": "*"
+        "ext-curl": "*",
+        "phpstan/phpstan": "^2.4"
     },
     "autoload": {
         "psr-4": {
@@ -19,10 +20,19 @@
         }
     },
     "scripts": {
-        "test": ["@test:unit", "@test:smoke", "@test:board"],
+        "test": [
+            "@test:unit",
+            "@test:integration",
+            "@test:smoke",
+            "@test:board"
+        ],
         "test:unit": "@php ../../../tests/unit.php",
         "test:smoke": "@php ../../../tests/smoke.php",
         "test:board": "@php ../../../tests/board.php",
-        "serve": "@php -S 127.0.0.1:8088 -t ../../../public ../../../dev-server.php"
+        "serve": "@php -S 127.0.0.1:8088 -t ../../../public ../../../dev-server.php",
+        "test:integration": "@php ../../../tests/integration.php",
+        "lint": "@php ../../../bin/lint.php",
+        "analyse": "phpstan analyse --configuration=../../../phpstan.neon --no-progress --memory-limit=512M",
+        "migrate": "@php ../../../bin/console.php migrate"
     }
 }

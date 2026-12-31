@@ -2,7 +2,20 @@
 
 요청부터 DB 조회와 HTML·JSON 응답까지 직접 읽고 수정할 수 있는 작은 PHP MVC 프레임워크입니다. 명시적 라우팅, PDO 기반 Model, PHP View, QueryBuilder를 제공하며 별도의 프론트 빌드 없이 회원 가입, 이메일 인증, 로그인 시도 제한, 비밀번호 재설정과 작성자별 권한이 있는 **게시판 예제**와 foo/bar JSON API 샘플을 실행할 수 있습니다.
 
-## 빠른 시작
+## Docker로 바로 실행
+
+Docker만 있으면 PHP나 MySQL을 설치하지 않고 실행할 수 있습니다.
+
+~~~bash
+docker compose up --build
+~~~
+
+- 게시판: [http://127.0.0.1:8088/](http://127.0.0.1:8088/)
+- 받은 메일함: [http://127.0.0.1:8025/](http://127.0.0.1:8025/) (Mailpit). 가입 인증 메일과 비밀번호 재설정 메일이 모두 여기로 옵니다.
+
+포트가 겹치면 `APP_PORT=9000 MAIL_PORT=9025 docker compose up --build`처럼 바꿉니다. 소스를 고친 뒤에는 `--build`로 다시 실행하세요. DB까지 지우려면 `docker compose down -v`를 실행합니다. 로컬 체험용 구성이므로 운영에는 [설정과 배포](#설정과-배포)를 따르세요.
+
+## 직접 설치
 
 PHP 8.1 이상, Composer, MySQL 8.x 또는 호환 DB가 필요합니다. PHP의 `mbstring`, `pdo`, `pdo_mysql` 확장을 활성화하세요. 전체 테스트에는 `curl` 확장도 필요합니다. Node.js와 npm은 필요하지 않습니다.
 
@@ -16,14 +29,14 @@ cp .sample.ini.example .sample.ini
 
 PowerShell에서는 `Copy-Item .sample.ini.example .sample.ini`를 사용합니다.
 
-2. 의존성과 샘플 테이블을 준비합니다.
+2. 의존성과 테이블을 준비합니다.
 
 ~~~bash
 composer --working-dir=Variety/resources/libs install
-mysql -u root -p -e "source database/schema.sql"
+php bin/console.php migrate
 ~~~
 
-DB 스크립트는 `sample` 데이터베이스와 샘플용 `foo`, `bar`, 게시판용 `users`, `posts`, `comments`, `auth_tokens`, `rate_limits` 테이블을 생성하며 기존 테이블을 덮어쓰지 않습니다. 다른 DB 이름을 쓰려면 스크립트의 `CREATE DATABASE`, `USE`와 설정의 `DBNAME`을 함께 변경하세요.
+`migrate`는 설정의 `DBNAME` 데이터베이스가 없으면 만들고, `database/migrations`의 SQL 파일을 이름 순서대로 한 번씩 실행합니다. 기존 테이블은 덮어쓰지 않습니다.
 
 3. 개발 서버를 실행합니다.
 
@@ -45,7 +58,10 @@ Controller/Controller.php    입력 검증과 PHP View 렌더링
 Controller/Response.php      HTML·JSON 응답과 HTTP 상태
 Controller/HttpException.php 공개 가능한 HTTP 오류
 Controller/Csrf.php          세션 토큰 생성과 검증
-Model/Model.php              PDO 연결
+Model/Database.php           PDO 연결 생성과 공유
+Model/Migrator.php           마이그레이션 실행
+Model/Model.php              Model 기본 클래스
+Controller/AfterResponse.php 응답을 보낸 뒤 실행할 작업
 Model/QueryBuilder.php       값 바인딩과 SQL 조립
 Controller/Board/            게시판 예제 컨트롤러와 세션 로그인(Auth)
 Controller/Sample/           foo/bar JSON API 샘플 컨트롤러
@@ -53,11 +69,24 @@ Model/Board/                 게시판 회원·글·댓글 Model과 입력 검�
 Model/Sample/                PDO·QueryBuilder 사용 예제
 Variety/paint/               PHP View와 공통 헤더·푸터 (board/, sample/, template/)
 Variety/assets/              공개 CSS, JS, 이미지, 폰트
-database/schema.sql         샘플 스키마
-tests/                      단위 테스트와 HTTP·MySQL 테스트 (support/에 공용 HTTP 도구)
+database/migrations/         테이블 구조 (이름 순서대로 한 번씩 실행)
+bin/console.php              관리 명령
+Dockerfile, compose.yaml     로컬 체험 환경 (docker/에 설정)
+tests/                       단위, 통합, HTTP 테스트 (support/에 공용 도구)
 ~~~
 
 요청 파싱 → 라우트 선언 → middleware → guard → interceptor(before) → pipe → 라우트 매칭·CSRF 검증 → Controller / Model / View → interceptor(after) → filter → 응답.
+
+## 관리 명령
+
+| 명령 | 동작 |
+| --- | --- |
+| `php bin/console.php migrate` | DB를 만들고 아직 실행하지 않은 마이그레이션을 실행 |
+| `php bin/console.php migrate:status` | 마이그레이션 실행 여부 |
+| `php bin/console.php routes` | 등록된 라우트 목록 |
+| `php bin/console.php prune` | 만료된 메일 토큰과 오래된 시도 기록 삭제. 하루에 한 번 실행하면 충분합니다 |
+
+테이블을 바꿀 때는 `database/migrations/002_설명.sql`처럼 다음 번호로 파일을 추가하세요. 이미 실행한 파일은 고치지 않습니다. MySQL의 DDL은 롤백되지 않으므로 파일 하나에 `ALTER` 하나 또는 `CREATE TABLE IF NOT EXISTS`만 넣어야 중간에 실패해도 다시 실행할 수 있습니다.
 
 ## 라우트와 컨트롤러
 
@@ -191,7 +220,7 @@ rm "$cookie_file"
 
 ## Model과 QueryBuilder
 
-`Model\Model`을 상속하면 `$this->pdo`와 `$this->queryBuilder()`를 사용할 수 있습니다. PDO는 예외 모드, 실제 prepared statement, UTF-8 연결을 사용합니다.
+`Model\Model`을 상속하면 `$this->pdo`와 `$this->queryBuilder()`를 사용할 수 있습니다. PDO는 예외 모드, 실제 prepared statement, UTF-8 연결을 사용합니다. 한 요청 안의 Model은 연결 하나를 함께 쓰므로, 트랜잭션 안에서 다른 Model을 불러도 같은 트랜잭션에 포함됩니다. 연결의 시간대는 `APP.TIMEZONE`에 맞추므로 DB 서버가 UTC여도 `NOW()`와 PHP의 시각이 같습니다.
 
 ~~~php
 return $this->queryBuilder()
@@ -278,18 +307,19 @@ PUT·DELETE는 HTML 폼의 `_method` hidden input으로 보냅니다.
 
 - 가입하면 인증 링크를 보냅니다. 링크는 24시간, 재설정 링크는 30분 동안 한 번만 쓸 수 있습니다. 새 링크를 보내면 이전 링크는 무효가 됩니다.
 - 토큰은 `random_bytes(32)`로 만들어 메일로만 보내고, DB(`auth_tokens`)에는 SHA-256 해시만 저장합니다. 토큰을 쓰는 UPDATE는 `used_at IS NULL` 조건으로 한 번만 성공합니다.
-- 재설정 링크는 **인증한 이메일**에만 보냅니다. 인증하지 않은 주소는 다른 사람의 주소일 수 있기 때문입니다. 요청 결과와 관계없이 같은 메시지를 보여 줘 가입 여부를 알 수 없게 합니다.
+- 재설정 링크는 **인증한 이메일**에만 보냅니다. 인증하지 않은 주소는 다른 사람의 주소일 수 있기 때문입니다. 요청 결과와 관계없이 같은 메시지를 보여 주고, 메일은 응답을 보낸 뒤(`AfterResponse::run()`) 전송합니다. 메시지, 응답 시간, 전송 실패로 가입 여부를 알 수 없게 하기 위해서입니다.
 - 비밀번호를 바꾸거나 재설정하면 `users.session_version`이 올라갑니다. 세션에 저장한 값과 달라진 다른 기기의 로그인은 다음 요청에서 끊깁니다.
 - 메일 링크의 주소는 `APP.BASE_URL` 설정으로 만듭니다. 요청의 `Host` 헤더로 만들면 공격자가 링크를 자기 사이트로 바꿀 수 있습니다.
 
 ### 시도 횟수 제한
 
-`rate_limits` 테이블에 시도를 기록하고 최근 기록 수로 막습니다. 아이디와 IP는 해시로만 저장하고, 하루 지난 기록은 새 기록을 남길 때 조금씩 지웁니다.
+`rate_limits` 테이블에 시도를 먼저 기록한 뒤 셉니다. 세고 나서 기록하면 동시에 보낸 요청이 모두 제한 전으로 보여 제한을 넘길 수 있습니다. 막힌 시도는 세지 않습니다. 아이디와 IP는 해시로만 저장하고, 하루 지난 기록은 새 기록을 남길 때 조금씩 지웁니다.
 
 | 대상 | 제한 |
 | --- | --- |
 | 같은 아이디의 로그인·현재 비밀번호 확인 실패 | 15분에 5번. 잠긴 동안은 맞는 비밀번호도 거부 (`429`) |
 | 같은 IP의 로그인 실패 | 15분에 30번 |
+| 같은 IP의 가입 시도 | 1시간에 10번 |
 | 같은 IP의 재설정 링크 요청 | 15분에 10번, 같은 회원에게는 1분에 1통 |
 | 인증 메일 다시 보내기 | 1분에 1번 |
 
@@ -328,11 +358,14 @@ PUT·DELETE는 HTML 폼의 `_method` hidden input으로 보냅니다.
 | `APP.SESSION_SECURE` | false. 직접 HTTPS는 자동 적용; HTTPS 종료 프록시 뒤에서는 true |
 | `DATABASE.PORT` | 생략 시 3306 |
 | `APP.BASE_URL` | 메일 링크에 쓰는 사이트 절대 주소. 예: `https://board.example.com` |
-| `MAIL.TRANSPORT` | `log`(파일에 기록, 개발용) 또는 `mail`(PHP `mail()`, 서버의 sendmail 설정 필요) |
+| `MAIL.TRANSPORT` | `log`(파일에 기록, 개발용), `smtp`(SMTP 서버), `mail`(PHP `mail()`, 서버의 sendmail 설정 필요) |
+| `MAIL.SMTP_HOST`, `MAIL.SMTP_PORT` | SMTP 서버 주소와 포트. 포트를 생략하면 587 |
+| `MAIL.SMTP_ENCRYPTION` | `starttls`(기본값, 보통 587), `tls`(보통 465), `none`(로컬 메일 서버). 서버 인증서를 항상 확인합니다 |
+| `MAIL.SMTP_USERNAME`, `MAIL.SMTP_PASSWORD` | SMTP 로그인 정보. `none`에서는 비밀번호를 보내지 않도록 거부합니다 |
 | `MAIL.FROM` | 보내는 사람. 예: `"PHP MVC <no-reply@example.com>"` |
 | `MAIL.LOG_PATH` | `log` 전송의 파일 경로. 상대 경로는 프로젝트 루트 기준이며 `public/` 밖에 두세요 |
 
-비밀번호 등 문자열은 INI에서 큰따옴표로 감싸세요. 운영에서는 전용 DB 계정에 필요한 권한만 부여하고 PHP의 `display_errors=Off`, `post_max_size`와 웹서버 본문 제한을 함께 설정하세요. 앱 본문 제한은 PHP·웹서버 제한 이하로 두세요.
+비밀번호 등 문자열은 INI에서 큰따옴표로 감싸세요. `PASSWORD = "${DB_PASSWORD}"`처럼 쓰면 환경 변수의 값을 읽습니다. 운영에서는 전용 DB 계정에 필요한 권한만 부여하고 PHP의 `display_errors=Off`, `post_max_size`와 웹서버 본문 제한을 함께 설정하세요. 앱 본문 제한은 PHP·웹서버 제한 이하로 두세요.
 
 내장 서버는 로컬 개발용입니다. 운영 웹서버의 DocumentRoot는 **프로젝트의 `public/` 폴더**로 설정하세요. 설정·소스·의존성이 웹 루트 밖에 있어 rewrite 설정이 빠져도 직접 노출되지 않습니다. Apache 2.4에서는 `mod_rewrite`와 `public/.htaccess`의 Options·rewrite 지시문을 허용하는 `AllowOverride` 설정이 필요합니다. 루트 `.htaccess`는 기존 구성 호환용입니다.
 
@@ -353,7 +386,7 @@ server {
 }
 ~~~
 
-`/css`, `/js`, `/fonts`, `/images`, `/html` 및 `/favicon.ico`만 정적 파일로 제공하며 확장자와 실제 경로를 검사합니다. 숨김 파일, 상위 경로, PHP 소스, 의존성 폴더는 직접 제공하지 않습니다. 개발 서버와 Apache·Nginx에서 동일한 정책을 사용하며, 이 작은 샘플에서는 정적 응답도 PHP를 거칩니다.
+`/css`, `/js`, `/fonts`, `/images`, `/html` 및 `/favicon.ico`만 정적 파일로 제공하며 확장자와 실제 경로를 검사합니다. 숨김 파일, 상위 경로, PHP 소스, 의존성 폴더는 직접 제공하지 않습니다. 개발 서버와 Apache·Nginx에서 동일한 정책을 사용하며, 이 작은 샘플에서는 정적 응답도 PHP를 거칩니다. 바뀌지 않은 파일은 `ETag`를 비교해 본문 없이 `304`로 답합니다.
 
 세션에는 strict mode, HttpOnly, SameSite=Lax를 적용하고 CSP·nosniff·프레임 차단 헤더를 보냅니다. CSP 기본값은 동일 출처 자산을 허용합니다. 외부 자산을 추가할 때는 `index.php`에서 필요한 출처만 명시하세요. 설계 참고: [PHP 세션 설정](https://www.php.net/manual/en/session.security.ini.php), [OWASP CSRF 방어](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html).
 
@@ -364,10 +397,13 @@ composer --working-dir=Variety/resources/libs test
 ~~~
 
 - `test:unit`: DB 없이 입력 검증, SQL 식별자, 쿼리 상태, View·lifecycle, CSRF를 검사합니다.
+- `test:integration`: MySQL로 마이그레이션, 연결 공유와 시간대, 동시 시도 제한을, 시험용 서버로 SMTP 전송을 검사합니다.
 - `test:smoke`: 실제 HTTP 서버와 MySQL로 CRUD, CSRF, 요청 제한, 정적 파일 차단, soft delete, QueryBuilder 실행과 rollback, 운영 모드 오류 응답을 검사합니다.
 - `test:board`: 실제 HTTP 서버와 MySQL로 게시판의 가입, 이메일 인증, 로그인 시도 제한, 비밀번호 재설정·변경, 세션 교체, 글·댓글 작성과 escape, 작성자 권한, 페이지네이션을 검사합니다. `MAIL.TRANSPORT = log` 설정에서 메일 로그의 링크를 읽어 확인합니다. 테스트가 만든 회원, 글, 시도 기록은 종료 시 삭제합니다.
 
-테스트 DB 설정을 따로 준비하는 것을 권장합니다. `PHP_MVC_CONFIG`는 테스트와 자동 시작 서버 모두에 적용됩니다. 테스트가 만든 행은 종료 시 정리하고 QueryBuilder 상세 검사는 연결 전용 임시 테이블을 사용합니다. 테스트 계정에는 `CREATE TEMPORARY TABLES` 권한이 필요합니다.
+테스트 DB 설정을 따로 준비하는 것을 권장합니다. `PHP_MVC_CONFIG`는 테스트와 자동 시작 서버 모두에 적용됩니다. 테스트가 만든 행은 종료 시 정리하고 QueryBuilder 상세 검사는 연결 전용 임시 테이블을 사용합니다. 테스트 계정에는 `CREATE TEMPORARY TABLES` 권한과, 임시 데이터베이스(`php_mvc_migrate_*`)를 만들고 지울 권한이 필요합니다.
+
+`lint`는 PHP 문법을, `analyse`는 PHPStan으로 타입을 검사합니다. GitHub Actions는 PHP 8.1·8.3·8.5와 MySQL 8.0·8.4·9에서 모든 검사를 실행하고, Docker 구성이 실제로 열리는지도 확인합니다.
 
 사용 중인 서버를 검사하려면 `PHP_MVC_BASE_URL`을 지정하세요. 서버와 테스트의 DB 설정은 같아야 합니다.
 
@@ -381,10 +417,13 @@ composer --working-dir=Variety/resources/libs test
 - QueryBuilder의 raw SQL 식별자·표현식은 허용된 식별자 또는 PDO 쿼리로 바꾸세요. 쓰기 쿼리의 SELECT 전용 옵션은 예외를 발생시킵니다.
 - OR 그룹은 현재 조건부터 묶이도록 수정했습니다. 기존 OR 체인은 앞선 AND 필터와의 결합 결과를 확인하세요.
 - `/modules` 제공과 npm 의존성, 중복 autoloader를 제거했습니다. Composer 설치 후 자체 PHP·CSS·JS만으로 실행합니다.
-- `/`는 이제 게시판 목록입니다. foo/bar 샘플 화면은 `/sample/view`에서 엽니다. 기존 DB에는 `database/schema.sql`을 다시 실행해 게시판 테이블을 추가하세요.
+- `/`는 이제 게시판 목록입니다. foo/bar 샘플 화면은 `/sample/view`에서 엽니다. 기존 DB에는 `php bin/console.php migrate`를 실행해 게시판 테이블을 추가하세요.
+- `database/schema.sql`은 `database/migrations`로 바뀌었습니다. 기존 DB에서도 `migrate`를 그대로 실행하면 됩니다.
+- DB 연결의 시간대를 `APP.TIMEZONE`에 맞춥니다. DB 서버의 시간대가 이와 달랐다면 이전에 저장한 시각은 그 차이만큼 다르게 보입니다.
+- `RateLimiter`의 `tooMany()`와 `hit()`은 `attempt()` 하나로 바뀌었습니다.
 - View 변수 이름 `e`는 escape 함수로 예약되어 있습니다.
 
-프레임워크에는 인증·인가, ORM, DI 컨테이너, migration runner, template engine이 포함되어 있지 않습니다. 인증·인가는 게시판 예제처럼 애플리케이션 코드에서 구현합니다. 기능을 추가할 때도 직접 읽을 수 있는 요청 흐름을 우선합니다.
+프레임워크에는 인증·인가, ORM, DI 컨테이너, template engine이 포함되어 있지 않습니다. 인증·인가는 게시판 예제처럼 애플리케이션 코드에서 구현합니다. 기능을 추가할 때도 직접 읽을 수 있는 요청 흐름을 우선합니다.
 
 ## License
 

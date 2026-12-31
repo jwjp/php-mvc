@@ -306,7 +306,8 @@ try {
         if (isset($pdo, $startedAt, $suffix)) {
             // 이 테스트가 남긴 시도 기록만 지웁니다. 같은 IP의 다른 기록은 그대로 둡니다.
             // RateLimiter와 같은 방식(버킷 . "\0" . 키)으로 해시를 만듭니다.
-            $hashes = [hash('sha256', "login-ip\0" . '127.0.0.1'), hash('sha256', "reset-ip\0" . '127.0.0.1')];
+            $hashes = [hash('sha256', "login-ip\0" . '127.0.0.1'), hash('sha256', "reset-ip\0" . '127.0.0.1'),
+                hash('sha256', "signup-ip\0" . '127.0.0.1')];
             foreach (['owner_', 'other_', 'missing_'] as $prefix) {
                 $hashes[] = hash('sha256', "login-id\0" . $prefix . $suffix);
             }
