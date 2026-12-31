@@ -83,6 +83,23 @@ try {
     verify(!$pdo->inTransaction(), 'Transaction must not remain open after failure.');
     verify($qb->table('qb_checks')->select()->where('bucket', '=', 'rolled-back')->exec() === [], 'Failed transaction must roll back all writes.');
     pass('UPSERT, transaction results and automatic rollback work');
+
+    $qb->transaction(function (Model\QueryBuilder $query): void {
+        $query->table('qb_checks')->insert(['bucket' => 'outer'])->exec();
+        try {
+            $query->transaction(function (Model\QueryBuilder $query): void {
+                $query->table('qb_checks')->insert(['bucket' => 'inner'])->exec();
+                throw new RuntimeException('Expected inner rollback.');
+            });
+        } catch (RuntimeException $exception) {
+            verify($exception->getMessage() === 'Expected inner rollback.', 'Unexpected inner failure: ' . $exception->getMessage());
+        }
+        $query->transaction(fn (Model\QueryBuilder $query): mixed => $query->table('qb_checks')->insert(['bucket' => 'second'])->exec());
+    });
+    $rows = $qb->table('qb_checks')->select('bucket')->where('bucket', 'IN', ['outer', 'inner', 'second'])->orderBy('id')->exec();
+    verify(array_column($rows, 'bucket') === ['outer', 'second'], 'A failed inner transaction must only undo its own writes.');
+    verify(!$pdo->inTransaction(), 'The outer transaction must be closed.');
+    pass('nested transactions use savepoints');
 } finally {
     $pdo->exec('DROP TEMPORARY TABLE qb_checks');
 }

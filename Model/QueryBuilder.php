@@ -286,8 +286,15 @@ class QueryBuilder
     public function commit(): bool { return $this->pdo->commit(); }
     public function rollBack(): bool { return $this->pdo->inTransaction() && $this->pdo->rollBack(); }
 
+    /**
+     * 콜백이 끝나면 커밋하고, 예외가 나면 되돌립니다.
+     * 이미 트랜잭션 안이면 savepoint를 써서 안쪽에서 바꾼 것만 되돌립니다.
+     */
     public function transaction(callable $callback): mixed
     {
+        if ($this->pdo->inTransaction()) {
+            return $this->nested($callback);
+        }
         $this->beginTransaction();
         try {
             $result = $callback($this);
@@ -295,6 +302,23 @@ class QueryBuilder
             return $result;
         } catch (Throwable $exception) {
             $this->rollBack();
+            throw $exception;
+        }
+    }
+
+    private function nested(callable $callback): mixed
+    {
+        $savepoint = 'sp_' . bin2hex(random_bytes(4));
+        $this->pdo->exec("SAVEPOINT {$savepoint}");
+        try {
+            $result = $callback($this);
+            $this->pdo->exec("RELEASE SAVEPOINT {$savepoint}");
+            return $result;
+        } catch (Throwable $exception) {
+            // DDL이나 교착 상태에서는 MySQL이 트랜잭션을 스스로 끝내서 되돌릴 지점이 없습니다.
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->exec("ROLLBACK TO SAVEPOINT {$savepoint}");
+            }
             throw $exception;
         }
     }

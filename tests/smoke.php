@@ -162,6 +162,28 @@ try {
     require __DIR__ . '/query-builder.php';
     require __DIR__ . '/production.php';
 
+    // 로그인 확인에 걸리는 시간으로 아이디가 있는지 알 수 없어야 합니다.
+    $verifyTime = static function (string $loginId, callable $check): float {
+        $times = [];
+        for ($i = 0; $i < 3; $i++) {
+            $startedAt = hrtime(true);
+            $check($loginId);
+            $times[] = hrtime(true) - $startedAt;
+        }
+        return min($times);
+    };
+    $users = new Model\Board\UserModel($config);
+    $check = static fn (string $loginId): bool => verify($users->verify($loginId, 'wrong-password') === null, 'A wrong password must fail.') === null;
+    $timedLogin = 'timed_' . bin2hex(random_bytes(4));
+    $timedId = $users->create($timedLogin, 'Timed', $timedLogin . '@example.test', 'right-password');
+    try {
+        $ratio = $verifyTime($timedLogin, $check) / $verifyTime('nobody_' . bin2hex(random_bytes(4)), $check);
+    } finally {
+        $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$timedId]);
+    }
+    verify($ratio > 0.5 && $ratio < 2, sprintf('Known and unknown accounts must take the same time (ratio %.2f).', $ratio));
+    pass('login takes the same time for known and unknown accounts');
+
     echo "\n{$passed} smoke checks passed.\n";
 } catch (Throwable $exception) {
     fwrite(STDERR, "[FAIL] {$exception->getMessage()}\n");
